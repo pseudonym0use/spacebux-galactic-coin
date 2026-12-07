@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing and Hardhat
+coverage/
+coverage.json
+contracts/artifacts/
+contracts/cache/
+contracts/build/
+
+# Rust builds (Vanity grinder & Equi-X core)
+tools/create3-grinder/target/
+tools/equix-core/target/
+tools/sbux-pool-rs/target/
+*.node
+
+# System and OS Files
+.DS_Store
+*.pem
+.env
+.env.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example
+
+# IPFS / Release Staging Outputs & Keys
+dist-ipfs/
+latest_cid.txt
+*.key
+*.log
+.env.*
+!.env.example
+!.env.mainnet.example

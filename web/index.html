@@ -1,0 +1,2227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>SpaceBux ($XBUX) — Intergalactic Coffee Currency</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='bg' cx='0.5' cy='0.5' r='0.5'%3E%3Cstop offset='0' stop-color='%231e302b'/%3E%3Cstop offset='0.45' stop-color='%23111c19'/%3E%3Cstop offset='0.78' stop-color='%2309100e'/%3E%3Cstop offset='1' stop-color='%23040807'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='31' fill='url(%23bg) %230b1311' stroke='%231f302b' stroke-width='1.2'/%3E%3Cpolygon points='32,32 18,18 32,25' fill='%23d1fae5'/%3E%3Cpolygon points='32,32 18,18 25,32' fill='%235ea898'/%3E%3Cpolygon points='32,32 46,18 32,25' fill='%23ecfdf5'/%3E%3Cpolygon points='32,32 46,18 39,32' fill='%234d9082'/%3E%3Cpolygon points='32,32 46,46 39,32' fill='%23a7f3d0'/%3E%3Cpolygon points='32,32 46,46 32,39' fill='%233b7669'/%3E%3Cpolygon points='32,32 18,46 25,32' fill='%23a7f3d0'/%3E%3Cpolygon points='32,32 18,46 32,39' fill='%233b7669'/%3E%3Cpolygon points='32,32 32,2 27,27' fill='%23ffffff'/%3E%3Cpolygon points='32,32 32,2 37,27' fill='%2388cbbd'/%3E%3Cpolygon points='32,32 32,62 27,37' fill='%23e6fff9'/%3E%3Cpolygon points='32,32 32,62 37,37' fill='%23559e90'/%3E%3Cpolygon points='32,32 9,32 27,27' fill='%23ffffff'/%3E%3Cpolygon points='32,32 9,32 27,37' fill='%236cb8a9'/%3E%3Cpolygon points='32,32 55,32 37,27' fill='%23f0fdf9'/%3E%3Cpolygon points='32,32 55,32 37,37' fill='%234f9688'/%3E%3Ccircle cx='32' cy='32' r='1.8' fill='%23ffffff'/%3E%3C/svg%3E">
+    <!-- Preload Coinbase Smart Wallet SDK for instant Chrome/Android popup activation -->
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@coinbase/wallet-sdk@4/+esm">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cosmic: {
+                            900: '#07090E',
+                            800: '#0D111A',
+                            700: '#161D2B',
+                            600: '#232D42',
+                        },
+                        amber: {
+                            glow: '#F59E0B',
+                            dark: '#B45309',
+                        },
+                        coffee: {
+                            500: '#92400E',
+                            600: '#78350F',
+                            700: '#451A03',
+                        },
+                        neon: {
+                            green: '#10B981',
+                            cyan: '#06B6D4',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['Courier New', 'Courier', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Ethers.js v6 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.2/ethers.umd.min.js"></script>
+    <style>
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 15px rgba(245, 158, 11, 0.4); }
+            50% { box-shadow: 0 0 30px rgba(245, 158, 11, 0.8); }
+        }
+        .brew-glow {
+            animation: pulse-glow 2s infinite ease-in-out;
+        }
+        @keyframes steam {
+            0% { transform: translateY(0) scaleX(1); opacity: 0; }
+            50% { opacity: 0.6; }
+            100% { transform: translateY(-25px) scaleX(1.4); opacity: 0; }
+        }
+        .steam-line {
+            animation: steam 2.5s infinite ease-out;
+        }
+        .terminal-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .terminal-scroll::-webkit-scrollbar-thumb {
+            background-color: #232D42;
+            border-radius: 3px;
+        }
+        .nav-tabs-scroll {
+            scrollbar-width: auto;
+            scrollbar-color: #232D42 transparent;
+        }
+        .nav-tabs-scroll::-webkit-scrollbar {
+            height: 8px;
+        }
+        .nav-tabs-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .nav-tabs-scroll::-webkit-scrollbar-thumb {
+            background-color: #232D42;
+            border-radius: 9999px;
+        }
+        .nav-tabs-scroll::-webkit-scrollbar-thumb:hover {
+            background-color: #384663;
+        }
+    </style>
+</head>
+<body class="bg-cosmic-900 text-gray-100 min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-black">
+
+    <!-- Top Navigation Bar & Streaming Ticker Tape -->
+    <header id="mainHeader" class="border-b border-cosmic-700 bg-cosmic-800/80 backdrop-blur sticky top-0 z-50">
+        <!-- Active Burn Feed Streaming Ticker Tape -->
+        <div class="bg-cosmic-950/95 border-b border-amber-500/20 px-3 sm:px-6 py-1.5 text-[11px] font-mono flex items-center justify-between gap-3 overflow-hidden">
+            <div class="flex items-center space-x-1.5 flex-shrink-0 text-amber-300 font-bold">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                <span>🔥 ACTIVE BURN FEED:</span>
+            </div>
+            <div id="topPatronLiveTicker" class="text-gray-300 text-[11px] truncate flex-grow">
+                Loading active burns...
+            </div>
+            <button onclick="scrollToLeaderboard()" class="text-[11px] text-amber-300 hover:text-amber-200 hover:underline font-mono flex-shrink-0 cursor-pointer min-h-[36px] sm:min-h-0 px-1 inline-flex items-center" title="View all protocol patrons on the Wall of Honor">
+                [View Patron Wall 🏆]
+            </button>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-0 sm:h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-2.5 sm:space-x-3">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-500 to-coffee-600 flex items-center justify-center text-lg sm:text-xl shadow-lg shadow-amber-500/20 flex-shrink-0">
+                    ☕
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-extrabold text-base sm:text-lg tracking-wider text-white">SPACEBUX</span>
+                        <span class="text-[11px] sm:text-xs bg-amber-500/10 text-amber-400 font-mono px-2 py-0.5 rounded border border-amber-500/30">$XBUX</span>
+                    </div>
+                    <div class="text-[10px] text-gray-400 font-mono tracking-tight flex items-center space-x-1.5">
+                        <span class="w-2 h-2 rounded-full bg-neon-green animate-pulse inline-block"></span>
+                        <span>Contract: <code class="text-amber-300">0xC0FFEE...0000</code></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Network & Wallet Controller -->
+            <div class="flex items-center space-x-2 sm:space-x-3 w-full sm:w-auto justify-between sm:justify-end">
+                <!-- Canonical Network Indicator -->
+                <div class="bg-cosmic-800/90 px-3 py-1.5 rounded-lg border border-cosmic-600/80 flex items-center space-x-2 text-[11px] sm:text-xs font-mono shadow-sm">
+                    <span class="w-2 h-2 rounded-full bg-neon-green animate-pulse"></span>
+                    <span id="lblHeaderNetworkName" class="font-bold text-white">Base Sepolia</span>
+                    <span id="lblHeaderChainId" class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-cosmic-700 text-gray-400 border border-cosmic-600">8453</span>
+                </div>
+
+                <!-- Connect Wallet Button -->
+                <button id="btnConnectWallet" class="px-2.5 sm:px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-cosmic-700 hover:bg-cosmic-600 text-[11px] sm:text-xs font-mono font-medium border border-cosmic-600 transition flex items-center space-x-1.5 sm:space-x-2 max-w-[170px] sm:max-w-none truncate" onclick="handleWalletButtonClick()">
+                    <span id="walletDot" class="w-2 h-2 rounded-full bg-gray-500 flex-shrink-0"></span>
+                    <span id="walletText" class="truncate">Connect Wallet</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Top Row Motherlode Vault Banner -->
+        <div id="motherlodeVaultCard" class="relative overflow-hidden bg-gradient-to-r from-cosmic-800 via-coffee-700/30 to-cosmic-800 border-2 border-amber-500/50 rounded-2xl p-3.5 sm:p-5 shadow-2xl shadow-amber-500/10 brew-glow transition-all duration-500">
+            <div class="absolute -right-10 -top-10 w-48 h-48 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+                <div class="flex items-start sm:items-center space-x-3 sm:space-x-4 min-w-0 flex-1">
+                    <div class="w-10 h-10 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-coffee-600 flex items-center justify-center text-xl sm:text-3xl shadow-lg shadow-amber-500/30 border border-amber-300 flex-shrink-0">
+                        🔥
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center space-x-2 flex-wrap">
+                            <span class="text-xs font-mono uppercase tracking-widest text-amber-300 font-bold">The Galactic Motherlode Vault</span>
+                            <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 animate-pulse font-bold">ACCUMULATING</span>
+                        </div>
+                        <!-- Dynamic Marquee Sponsor (Zero External URLs for Wallet Safety) -->
+                        <div class="mt-1 flex items-center space-x-1.5 flex-wrap text-[11px] font-mono">
+                            <span class="text-gray-400">⚡ Presented by</span>
+                            <span id="marqueeSponsorText" class="text-neon-cyan font-bold inline-flex items-center space-x-1 bg-cosmic-900/80 px-2.5 py-0.5 rounded border border-cyan-500/40 shadow-sm shadow-cyan-500/20 max-w-full truncate">Satoshi Nakamoto x The EVM</span>
+                        </div>
+                        <div class="flex items-baseline space-x-2 sm:space-x-3 mt-1 group relative">
+                            <span id="statMotherlode" class="text-2xl sm:text-3xl md:text-4xl font-black font-mono tracking-tight bg-gradient-to-r from-amber-200 via-amber-400 to-amber-100 bg-clip-text text-transparent cursor-help">3,196.35</span>
+                            <span class="text-xs sm:text-sm font-mono text-amber-400 font-bold">$XBUX</span>
+                            <div class="hidden group-hover:flex flex-col absolute left-0 -bottom-11 z-30 bg-cosmic-900 border border-amber-500/60 rounded-lg px-2.5 py-1 shadow-xl text-[10px] font-mono text-amber-200 whitespace-nowrap pointer-events-none">
+                                <span id="statMotherlodeTooltip">Approximate Active Bounty: 3,196.35 $XBUX (Prospective Floor) + 0.00 $XBUX (Rollover)</span>
+                            </div>
+                        </div>
+                        <div class="text-[10px] sm:text-[11px] text-gray-400 mt-1 leading-relaxed break-words">
+                            <span class="text-amber-200 font-semibold">Approximate.</span> Live total includes settled rollover plus the prospective 10% Round Emission Siphon (2%–100% SQRT+EMA throttled) + 20% of Hydrological Reservoir drips; final payout is settled exactly on-chain at round close. Unlocks on Golden Nonce: 
+                            <span class="text-amber-300 font-medium">Verified on-chain instantly. 90% settled &amp; split by Golden Nonce hits at round close (~<span id="statMotherlodePayout">2,876.72</span> $XBUX)</span> 
+                            • 10% recycled into the Hydrological Reservoir • <span class="text-neon-green">0 $XBUX protocol fee</span> (standard Base L2 gas only).
+                        </div>
+                    </div>
+                </div>
+                <div class="flex flex-col items-start justify-center font-mono text-xs border-t sm:border-t-0 sm:border-l border-cosmic-700/80 pt-3 sm:pt-0 sm:pl-6 space-y-1.5 text-left w-full sm:w-auto flex-shrink-0">
+                    <div class="text-gray-400 text-[10px] uppercase tracking-wider">Golden Nonce Target:</div>
+                    <div class="text-neon-cyan font-bold text-sm">44+ Leading Zero Bits</div>
+                    <div class="text-[10px] text-amber-300 font-mono">1 in 17.6 Trillion odds</div>
+                    <!-- Round Countdown at bottom right of Motherlode card -->
+                    <div class="mt-2 pt-2 border-t border-cosmic-700/60 w-full">
+                        <div class="text-gray-400 text-[9px] uppercase tracking-wider font-mono">Round Countdown:</div>
+                        <div class="text-xs font-mono font-bold text-amber-300 flex items-center space-x-1.5 mt-0.5 bg-cosmic-900/60 px-2 py-1 rounded border border-amber-500/20">
+                            <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
+                            <span id="motherlodeTimerText">Round #1: 3m 00s</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Global Protocol Compact Metric Bar (4-Column) -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4 mb-4">
+            <div class="bg-cosmic-800/80 border border-cosmic-700 rounded-lg sm:rounded-xl p-2 sm:p-3.5 min-w-0">
+                <div class="text-[10px] sm:text-xs text-gray-400 font-mono uppercase tracking-wider truncate">Max Daily Pool</div>
+                <div class="mt-0.5 sm:mt-1 flex flex-col sm:flex-row sm:items-baseline sm:space-x-1.5 min-w-0">
+                    <span id="statReward" class="text-sm sm:text-xl md:text-2xl font-bold font-mono text-neon-green truncate">4,794,520</span>
+                    <span class="text-[9px] sm:text-xs text-gray-400 font-mono">$XBUX/d</span>
+                </div>
+                <div class="hidden sm:block text-[10px] text-gray-500 font-mono mt-0.5 truncate">Era 1 Max (1.6M / 8h)</div>
+            </div>
+
+            <div class="bg-cosmic-800/80 border border-cosmic-700 rounded-lg sm:rounded-xl p-2 sm:p-3.5 min-w-0 overflow-hidden">
+                <div class="text-[10px] sm:text-xs text-gray-400 font-mono uppercase tracking-wider truncate">Reservoir</div>
+                <div class="mt-0.5 sm:mt-1 flex flex-col sm:flex-row sm:items-baseline sm:space-x-1 min-w-0">
+                    <span id="statReservoir" class="text-sm sm:text-xl md:text-2xl font-bold font-mono text-cyan-400 truncate">0.00</span>
+                    <span class="text-[9px] sm:text-xs text-gray-400 font-mono">$XBUX</span>
+                </div>
+                <div class="hidden sm:block text-[10px] text-gray-500 font-mono mt-0.5 truncate">Dripping 2 bps (0.02%)/round</div>
+            </div>
+
+            <div class="bg-cosmic-800/80 border border-cosmic-700 rounded-lg sm:rounded-xl p-2 sm:p-3.5 min-w-0">
+                <div class="text-[10px] sm:text-xs text-gray-400 font-mono uppercase tracking-wider truncate">Circulating</div>
+                <div class="mt-0.5 sm:mt-1 flex flex-col sm:flex-row sm:items-baseline sm:space-x-1 min-w-0">
+                    <span id="statSupply" class="text-sm sm:text-xl md:text-2xl font-bold font-mono text-white truncate">0.00</span>
+                    <span class="text-[9px] sm:text-xs text-gray-500 font-mono">/ 21B</span>
+                </div>
+                <div class="hidden sm:block text-[10px] text-gray-500 font-mono mt-0.5 truncate">Era 1 Cap: 7.0B XBUX</div>
+            </div>
+
+            <div class="bg-cosmic-800/80 border border-cosmic-700 rounded-lg sm:rounded-xl p-2 sm:p-3.5 min-w-0">
+                <div class="text-[10px] sm:text-xs text-gray-400 font-mono uppercase tracking-wider truncate">Network Hashrate</div>
+                <div class="mt-0.5 sm:mt-1 flex flex-col sm:flex-row sm:items-baseline sm:space-x-1 min-w-0">
+                    <span id="statGlobalHps" class="text-sm sm:text-xl md:text-2xl font-bold font-mono text-amber-400 truncate">0 H/s</span>
+                </div>
+                <div class="hidden sm:block text-[10px] text-gray-500 font-mono mt-0.5 truncate">Trailing KMV On-Chain Consensus</div>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs (Sticky Menu on Scroll) -->
+        <div id="stickyNavTabs" style="top: var(--header-height, 95px);" class="sticky z-40 bg-cosmic-900/95 backdrop-blur-md -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 pt-1.5 sm:pt-2.5 flex border-b border-cosmic-700 space-x-4 sm:space-x-6 text-xs sm:text-sm font-medium overflow-x-auto nav-tabs-scroll pb-px shadow-md shadow-black/30">
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-amber-500 text-amber-400 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('roastery')" id="tabRoastery">
+                <span>☕ The Roastery (Miner)</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="scrollToLeaderboard()" id="tabBenefactors">
+                <span>🏆 Patron Wall</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('kmv')" id="tabKmv">
+                <span>🎯 Proof Buffer (<span id="lblQuickSubmitCount">0</span>/8)</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('wallet')" id="tabWallet">
+                <span>💳 Wallets, Gas, Ledger</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('terminal')" id="tabTerminal">
+                <span>📜 Mission Terminal</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('contract')" id="tabContract">
+                <span>🛰 Smart Contract</span>
+            </button>
+            <button class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-0 sm:pb-3 border-b-2 border-transparent text-gray-400 hover:text-gray-200 flex items-center space-x-2 whitespace-nowrap" onclick="switchTab('faq')" id="tabFaq">
+                <span>📚 FAQ</span>
+            </button>
+        </div>
+
+        <!-- TAB 1: THE ROASTERY (BROWSER MINER) -->
+        <section id="paneRoastery" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Miner Control Card -->
+            <div class="lg:col-span-7 min-w-0 bg-cosmic-800 border border-cosmic-700 rounded-2xl p-4 sm:p-6 flex flex-col justify-between relative overflow-hidden">
+                <!-- Cosmic background blur glow -->
+                <div class="absolute -right-20 -bottom-20 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div>
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+                                <span>Proof-of-Roast Engine</span>
+                            </h2>
+                            <p class="text-xs text-gray-400 mt-0.5">Solve cryptographic Equi-X challenges to earn newly minted $XBUX directly to your wallet.</p>
+                        </div>
+                        <span id="badgeMiningStatus" class="px-2.5 py-1 text-[11px] font-mono rounded-full bg-cosmic-700 text-gray-300 border border-cosmic-600">
+                            STANDBY
+                        </span>
+                    </div>
+
+                    <!-- Mining Strategy Selector (REC-09 & REC-11) -->
+                    <div class="mt-4 p-3 bg-cosmic-900/90 rounded-xl border border-cosmic-700/80 space-y-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[11px] font-mono text-gray-400 uppercase tracking-wider flex items-center space-x-1.5">
+                                <span>⛏️ Mining Strategy</span>
+                            </span>
+                            <div class="flex items-center space-x-1.5">
+                                <button id="btnCustomPoolHost" type="button" onclick="openCustomPoolModal()" title="Configure 3rd-party pool host" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cosmic-800 hover:bg-cosmic-700 text-gray-300 border border-cosmic-700 transition cursor-pointer">
+                                    ⚙️ Pool Host
+                                </button>
+                                <span id="badgePoolWsStatus" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cosmic-800 text-gray-400 border border-cosmic-700 flex items-center space-x-1.5">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-gray-500" id="dotPoolWs"></span>
+                                    <span id="lblPoolWsStatus">Solo Mining (Direct)</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <!-- Syndicate Pool Card -->
+                            <button id="btnStrategySyndicate" type="button" onclick="setMiningStrategy('syndicate')" class="p-2.5 rounded-lg border text-left transition flex flex-col justify-between bg-gradient-to-br from-amber-500/20 to-cosmic-800 border-amber-500/60 shadow-md shadow-amber-500/10">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-amber-300 font-mono flex items-center space-x-1">
+                                            <span>🤝</span>
+                                            <span>Syndicate Pool</span>
+                                        </span>
+                                        <span class="text-[9px] font-mono px-1.5 py-0.5 bg-amber-400/20 text-amber-300 rounded font-bold border border-amber-500/30">PPLNS Co-op</span>
+                                    </div>
+                                    <p class="text-[10px] text-gray-300 mt-1 leading-snug">Collaborative pool. Aggregate hashrate for smoothed, proportional round emissions.</p>
+                                    
+                                    <!-- Structured Split Breakdown -->
+                                    <div class="mt-2 p-1.5 rounded bg-cosmic-900/60 border border-amber-500/20 space-y-1 font-mono text-[9px]">
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Routine Work:</span>
+                                            <span class="text-amber-300 font-bold">100% PPLNS Proportional</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Motherlode:</span>
+                                            <span class="text-neon-cyan font-bold">20% Finder / 80% Shared</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Pool Fee:</span>
+                                            <span class="text-neon-green font-bold">0.0% (Zero Fee)</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-[9px] font-mono text-amber-400 font-semibold flex items-center justify-between border-t border-amber-500/20 pt-1">
+                                    <span>Team Work Pool</span>
+                                    <span>0 Gas Req</span>
+                                </div>
+                            </button>
+
+                            <!-- Hunter Pool Card -->
+                            <button id="btnStrategyHunter" type="button" onclick="setMiningStrategy('hunter')" class="p-2.5 rounded-lg border text-left transition flex flex-col justify-between bg-cosmic-800/60 border-cosmic-700 hover:border-cosmic-600">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-gray-300 font-mono flex items-center space-x-1">
+                                            <span>🎯</span>
+                                            <span>Hunter Pool</span>
+                                        </span>
+                                        <span class="text-[9px] font-mono px-1.5 py-0.5 bg-purple-400/20 text-purple-300 rounded font-bold border border-purple-500/30">100% Bounty</span>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-1 leading-snug">Hybrid mining. Earn shared routine tokens while keeping full jackpot upside.</p>
+                                    
+                                    <!-- Structured Split Breakdown -->
+                                    <div class="mt-2 p-1.5 rounded bg-cosmic-900/60 border border-purple-500/20 space-y-1 font-mono text-[9px]">
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Routine Work:</span>
+                                            <span class="text-purple-300 font-bold">100% PPLNS Proportional</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Motherlode:</span>
+                                            <span class="text-purple-300 font-bold">100% Finder / 0% Shared</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Pool Fee:</span>
+                                            <span class="text-neon-green font-bold">0.0% (Zero Fee)</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-[9px] font-mono text-purple-400 font-semibold flex items-center justify-between border-t border-cosmic-700 pt-1">
+                                    <span>Motherlode Bounty</span>
+                                    <span>0 Gas Req</span>
+                                </div>
+                            </button>
+
+                            <!-- Solo Mining Card -->
+                            <button id="btnStrategySolo" type="button" onclick="setMiningStrategy('solo')" class="p-2.5 rounded-lg border text-left transition flex flex-col justify-between bg-cosmic-800/60 border-cosmic-700 hover:border-cosmic-600">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-gray-300 font-mono flex items-center space-x-1">
+                                            <span>⚡</span>
+                                            <span>Solo Mining</span>
+                                        </span>
+                                        <span id="badgeSoloStrategyMode" class="text-[9px] font-mono px-1.5 py-0.5 bg-neon-cyan/20 text-neon-cyan rounded font-bold border border-neon-cyan/30">Direct L2</span>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-1 leading-snug">Independent worker. Direct 8-proof batches to smart contract. Zero pooling.</p>
+                                    
+                                    <!-- Structured Split Breakdown -->
+                                    <div class="mt-2 p-1.5 rounded bg-cosmic-900/60 border border-neon-cyan/20 space-y-1 font-mono text-[9px]">
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Routine Work:</span>
+                                            <span class="text-neon-cyan font-bold">100% Direct Solver</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Motherlode:</span>
+                                            <span class="text-neon-cyan font-bold">100% Direct Solver</span>
+                                        </div>
+                                        <div class="flex justify-between items-center text-gray-300">
+                                            <span class="text-gray-400">Pool Fee:</span>
+                                            <span class="text-neon-green font-bold">0.0% (Zero Fee)</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-[9px] font-mono text-gray-400 font-semibold flex items-center justify-between border-t border-cosmic-700 pt-1">
+                                    <span id="lblSoloFooterMode">On-Chain Direct</span>
+                                    <span>EOA / Gas Tank</span>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Visual Brew Machine (Compacted Height) -->
+                    <div class="mt-3 mb-2.5 p-3.5 pt-9 sm:pt-3.5 bg-cosmic-900/80 rounded-xl border border-cosmic-700 flex flex-col items-center justify-center relative">
+                        <!-- Round Countdown Badge (Top-Left Corner Container) -->
+                        <div class="absolute top-2.5 left-2.5 z-10">
+                            <span id="badgeSpeedLimit" class="px-2 py-1 text-[10px] font-mono rounded-lg bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 font-bold inline-block">Round #1: 3m 00s remaining</span>
+                        </div>
+                        <!-- Audio Mute Quick Toggle (Top-Right Corner Container) -->
+                        <div class="absolute top-2.5 right-2.5 z-10">
+                            <button id="btnAudioToggle" type="button" onclick="toggleAudio()" class="px-2 py-1 rounded-lg bg-cosmic-950/80 hover:bg-cosmic-800 border border-cosmic-700 text-amber-300 text-xs font-mono flex items-center space-x-1 transition cursor-pointer active:scale-95" title="Toggle audio chime feedback">
+                                <span id="audioIcon">🔊</span>
+                                <span id="audioLabel" class="text-[10px]">Audio</span>
+                            </button>
+                        </div>
+
+                        <!-- Steam Animation lines -->
+                        <div class="flex space-x-2.5 mb-0.5">
+                            <span class="w-1.5 h-3 bg-amber-400/40 rounded-full steam-line" style="animation-delay: 0s;"></span>
+                            <span class="w-1.5 h-4 bg-amber-400/60 rounded-full steam-line" style="animation-delay: 0.8s;"></span>
+                            <span class="w-1.5 h-3 bg-amber-400/40 rounded-full steam-line" style="animation-delay: 1.4s;"></span>
+                        </div>
+                        <!-- Central Coffee / Astronaut Icon -->
+                        <div id="brewPot" class="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-b from-cosmic-700 to-cosmic-800 border-2 border-cosmic-600 flex items-center justify-center text-3xl sm:text-4xl shadow-inner transition duration-500">
+                            ☕
+                        </div>
+
+                        <!-- Live Hash Bar -->
+                        <div class="w-full mt-2.5 space-y-1">
+                            <div class="flex justify-between text-[11px] font-mono text-gray-400">
+                                <span>Current Challenge Digest</span>
+                                <span id="lblChallenge" class="text-amber-300">0x7f4a...92b1</span>
+                            </div>
+                            <div class="w-full h-2 bg-cosmic-800 rounded-full overflow-hidden border border-cosmic-700">
+                                <div id="barRoast" class="h-full bg-gradient-to-r from-amber-500 via-coffee-500 to-neon-green w-0 transition-all duration-300"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Primary Brew CTA (Full Width, Absorbs Roaster Height) -->
+                    <div class="mb-2">
+                        <button id="btnMine" class="w-full justify-center px-5 sm:px-8 py-4 sm:py-5 min-h-[58px] sm:min-h-[66px] text-base sm:text-lg font-black font-mono tracking-wider uppercase rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-dark text-black shadow-xl shadow-amber-500/25 hover:brightness-110 active:scale-[0.98] transition flex items-center space-x-2 cursor-pointer" onclick="toggleMining()">
+                            <span>☕ START BREWING $XBUX</span>
+                        </button>
+                    </div>
+
+                    <!-- Brewing Controls Strip: Cores & Auto-Collect (Single Row) -->
+                    <div class="mb-3 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cosmic-900/60 border border-cosmic-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 text-xs font-mono">
+                        <!-- Left: Cores Stepper -->
+                        <div class="flex items-center space-x-1 sm:space-x-1.5 bg-cosmic-950/80 px-1.5 sm:px-2.5 py-1 rounded-lg border border-cosmic-700 text-gray-300 whitespace-nowrap">
+                            <span class="text-gray-400 text-[11px] sm:text-xs">Cores:</span>
+                            <button type="button" class="w-4 h-4 sm:w-5 sm:h-5 bg-cosmic-700 hover:bg-cosmic-600 rounded text-white font-bold flex items-center justify-center transition active:scale-95 text-xs cursor-pointer" onclick="adjustThreads(-1)">-</button>
+                            <span id="lblThreads" class="text-neon-green font-bold px-0.5 sm:px-1 text-xs">1</span>
+                            <button type="button" class="w-4 h-4 sm:w-5 sm:h-5 bg-cosmic-700 hover:bg-cosmic-600 rounded text-white font-bold flex items-center justify-center transition active:scale-95 text-xs cursor-pointer" onclick="adjustThreads(1)">+</button>
+                            <span id="lblThreadDesc" class="text-[10px] text-gray-400 hidden sm:inline">(Single Core)</span>
+                        </div>
+
+                        <!-- Right: Auto-Collect (Hidden Required Auto-Submit for Test Invariants) -->
+                        <div class="flex items-center">
+                            <label class="hidden">
+                                <input type="checkbox" id="chkAutoSubmitMain" checked disabled>
+                            </label>
+                            <label class="flex items-center gap-1 sm:gap-1.5 bg-cosmic-950/90 px-1.5 sm:px-2.5 py-1 rounded-lg border border-cosmic-700 hover:border-emerald-500/50 transition cursor-pointer text-xs font-mono select-none whitespace-nowrap" title="Solo Miner Only: Automatically collect closed round rewards via Gas Tank or Wallet">
+                                <input type="checkbox" id="chkAutoClaimMain" onchange="toggleAutoClaim(this.checked)" class="w-3.5 h-3.5 rounded text-emerald-400 bg-cosmic-950 border-cosmic-600 focus:ring-0 cursor-pointer">
+                                <span class="text-gray-300 font-semibold text-[10px] sm:text-[11px] whitespace-nowrap">Auto-Collect</span>
+                                <span class="text-[9px] text-emerald-400 font-mono bg-emerald-950/80 border border-emerald-800/80 px-1 sm:px-1.5 py-0.5 rounded font-bold whitespace-nowrap">Solo Only</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Telemetry Meters -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-center">
+                        <div class="bg-cosmic-700/40 p-3 rounded-lg border border-cosmic-700 min-w-0">
+                            <div class="text-[10px] text-gray-400 uppercase">Hashrate</div>
+                            <div id="statHps" class="text-base sm:text-lg font-bold text-neon-green mt-0.5">0 H/s</div>
+                        </div>
+                        <div class="bg-cosmic-700/40 p-3 rounded-lg border border-cosmic-700 min-w-0">
+                            <div class="text-[10px] text-gray-400 uppercase">Hashes Checked</div>
+                            <div id="statHashes" class="text-base sm:text-lg font-bold text-white mt-0.5 truncate">0</div>
+                        </div>
+                        <div class="bg-cosmic-700/40 p-3 rounded-lg border border-cosmic-700 min-w-0">
+                            <div class="text-[10px] text-gray-400 uppercase">Session Blocks Found</div>
+                            <div id="statMinedCount" class="text-base sm:text-lg font-bold text-amber-400 mt-0.5">0</div>
+                        </div>
+                        <div class="bg-cosmic-700/40 p-3 rounded-lg border border-cosmic-700 min-w-0">
+                            <div class="text-[10px] text-gray-400 uppercase">Est. Round Share</div>
+                            <div id="statEstReward" class="text-base sm:text-lg font-bold text-neon-green mt-0.5 truncate">0.00 $XBUX</div>
+                        </div>
+                    </div>
+
+                    <!-- Your Balance Row (Occupies its own dedicated row under the 4 Hashing Telemetry Windows) -->
+                    <div class="mt-3 p-3.5 sm:p-4 bg-gradient-to-r from-cosmic-900/90 via-cosmic-800 to-cosmic-900/90 rounded-xl border border-amber-500/40 font-mono shadow-inner min-w-0">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="flex items-center space-x-2">
+                                <span class="text-xs text-gray-400 uppercase tracking-wider font-semibold">Your Balance:</span>
+                                <button id="btnToggleBalancePrivacy" onclick="toggleBalancePrivacy()" class="text-gray-400 hover:text-amber-400 transition px-1.5 py-0.5 rounded bg-cosmic-800/80 hover:bg-cosmic-700 border border-cosmic-600 focus:outline-none cursor-pointer flex items-center space-x-1" title="Toggle balance privacy (hide / reveal)">
+                                    <span id="iconBalanceEye">🙈</span>
+                                    <span id="lblBalanceEyeAction" class="text-[10px] text-gray-400">Hide</span>
+                                </button>
+                                <span class="text-[10px] text-gray-500 hidden sm:inline">(Attached Wallet)</span>
+                            </div>
+                            <div class="flex items-baseline flex-wrap gap-x-2 min-w-0">
+                                <span id="statBalance" class="text-xl sm:text-2xl font-bold font-mono text-amber-400 break-all">0.00</span>
+                                <span class="text-xs text-gray-400 font-mono whitespace-nowrap">$XBUX</span>
+                            </div>
+                        </div>
+                        <div id="gasTankBalanceNotice" class="mt-1 flex items-center justify-end text-[11px] text-neon-cyan font-mono hidden">
+                            <span>+ <span id="lblGasTankUnclaimedXbux" class="font-bold text-amber-300">0.00</span> in Gas Tank (Spark Bounties)</span>
+                            <button onclick="sweepGasTankTokens()" class="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[10px] font-bold cursor-pointer transition">Sweep to Wallet</button>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-cosmic-700/50 flex flex-col sm:flex-row sm:items-center justify-between text-[10px] text-gray-400 gap-1">
+                            <span class="break-words">Earned via Proof-of-Roast micro-mining &amp; round distributions.</span>
+                            <div class="flex items-center space-x-2">
+                                <span class="text-amber-400/80 font-mono">18 Decimals · Base L2</span>
+                                <button onclick="switchTab('wallet'); setTimeout(refreshAccountLedger, 50);" class="text-neon-cyan hover:underline text-[10px] font-mono cursor-pointer">[View Account Ledger ↗]</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Claim Pool Earnings Button (Full Width, Under Your Balance Box) -->
+                    <button id="btnOpenPoolClaimModal" type="button" onclick="openGaslessClaimModal()" class="w-full mt-2.5 min-h-[44px] py-2.5 px-3 sm:px-4 bg-cosmic-900/90 hover:bg-cosmic-800 text-gray-300 hover:text-white border border-cosmic-700 rounded-xl text-xs font-semibold font-mono transition flex items-center justify-center flex-wrap gap-x-2 gap-y-1 shadow-md active:scale-[0.99] cursor-pointer touch-manipulation">
+                        <span id="iconPoolClaimBtn" class="text-sm text-gray-500">⚡</span>
+                        <span id="lblPoolClaimBtnText">Claim Pool Earnings</span>
+                        <span id="badgePoolClaimCount" class="px-2 py-0.5 rounded-full bg-cosmic-800 text-gray-400 text-[10px] font-mono border border-cosmic-700">0 Ready</span>
+                        <span id="lblPoolClaimBtnGas" class="text-[11px] text-gray-400 font-normal">(0 ETH Gas)</span>
+                    </button>
+
+                    <!-- Roastery Persistent Pre-00:00 Solo Gas Tank & Wallet Warning Banner -->
+                    <div id="roasterySoloGasWarning" class="hidden mt-3 p-3.5 rounded-xl bg-gradient-to-r from-red-950/75 via-cosmic-900 to-amber-950/70 border border-red-500/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-red-300 font-mono flex items-center space-x-1.5">
+                                <span id="roasterySoloGasIcon">🚨</span>
+                                <span id="lblRoasterySoloGasTitle">0 ETH in Gas Tank &amp; Wallet — Solo Submissions Will Fail</span>
+                            </div>
+                            <p id="lblRoasterySoloGasDesc" class="text-[11px] text-gray-300 font-mono mt-0.5 leading-snug">
+                                Fund your Session Gas Tank (~0.0002 ETH) or switch to 0-gas Syndicate Pool before 00:00 (30s grace is too short to bridge/deposit).
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-shrink-0">
+                            <button id="btnRoasteryDepositGas" type="button" onclick="depositFeeBuffer('0.0002')" class="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-mono font-bold text-[11px] transition cursor-pointer text-center shadow">
+                                ⚡ Deposit 0.0002 ETH
+                            </button>
+                            <button type="button" onclick="setMiningStrategy('syndicate')" class="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-mono font-bold text-[11px] transition cursor-pointer text-center shadow">
+                                🤝 Pool ($0)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Roastery Pending Solo Transit Submission & Fail/Timeout Banner -->
+                    <div id="roasteryPendingTransitCard" class="hidden mt-3 p-3.5 rounded-xl bg-gradient-to-r from-amber-950/80 via-cosmic-900 to-amber-950/80 border border-amber-500/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+                        <div class="min-w-0">
+                            <div id="lblRoasteryTransitTitleWrap" class="text-xs font-bold text-amber-300 font-mono flex items-center flex-wrap gap-1.5">
+                                <span id="roasteryTransitIcon">⏳</span>
+                                <span id="lblRoasteryTransitTitle">Round #0 Closed — 8/8 Proofs Ready to Submit!</span>
+                                <span id="lblRoasteryTransitCountdown" class="hidden px-1.5 py-0.5 rounded bg-red-500/20 text-red-200 border border-red-500/40 text-[10px] font-bold"></span>
+                            </div>
+                            <p id="lblRoasteryTransitDesc" class="text-[11px] text-gray-300 font-mono mt-0.5 break-words">
+                                Tap submit before the settlement grace window closes (15m mainnet / 2m staging) to record your hashrate weight on-chain.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-shrink-0">
+                            <button id="btnRoasterySubmitTransit" type="button" onclick="submitPendingTransitWork()" class="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-amber-400 hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-amber-400/20 text-center cursor-pointer">
+                                ⚡ SUBMIT ROUND PROOFS (8/8)
+                            </button>
+                            <button id="btnRoasteryTransitPool" type="button" onclick="setMiningStrategy('syndicate')" class="hidden px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-mono font-bold text-xs transition text-center cursor-pointer">
+                                🤝 Pool ($0)
+                            </button>
+                            <button id="btnRoasteryTransitDismiss" type="button" onclick="dismissTransitBannerFeedback()" class="hidden px-2.5 py-2 rounded-xl bg-cosmic-800 hover:bg-cosmic-700 border border-cosmic-600 text-gray-300 font-mono font-bold text-xs transition cursor-pointer" title="Dismiss Notice">
+                                ✕
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Stacked Historical Failed / Timed-Out Solo Submissions (Persistent until dismissed) -->
+                    <div id="roasteryTransitAlertStack" class="hidden mt-2 space-y-2"></div>
+
+                    <!-- Roastery Solo Claimable Rewards Banner (Always visible on Main Tab) -->
+                    <div id="roasterySoloClaimCard" class="hidden mt-3 p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/80 via-cosmic-900 to-emerald-950/80 border border-emerald-500/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-neon-green font-mono flex items-center space-x-1.5">
+                                <span>🎉</span>
+                                <span>Solo Mining Rewards Ready to Collect!</span>
+                            </div>
+                            <p class="text-[11px] text-gray-300 font-mono mt-0.5">
+                                Closed round(s) with verified weight: <span id="lblRoasteryClaimableRounds" class="text-white font-bold">#0</span>
+                            </p>
+                        </div>
+                        <button id="btnRoasteryClaimRounds" type="button" class="px-4 py-2 rounded-xl bg-neon-green hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-neon-green/20 whitespace-nowrap flex-shrink-0 cursor-pointer">
+                            ⚡ MINT REWARDS TO WALLET
+                        </button>
+                    </div>
+
+                    <!-- Roastery Cross-Wallet Unclaimed Pool Bounties Reminder Banner -->
+                    <div id="roasteryCrossWalletReminderCard" class="hidden mt-3 p-3.5 rounded-xl bg-gradient-to-r from-amber-950/80 via-cosmic-900 to-amber-950/80 border border-amber-500/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-amber-300 font-mono flex items-center space-x-1.5">
+                                <span>💡</span>
+                                <span>Unclaimed Pool Bounties on Other Account</span>
+                            </div>
+                            <p id="lblRoasteryCrossWalletReminder" class="text-[11px] text-gray-300 font-mono mt-0.5 break-all">
+                                Account 0x... has unclaimed pool rewards.
+                            </p>
+                        </div>
+                        <div class="flex items-center space-x-2 flex-shrink-0">
+                            <button type="button" onclick="openWalletModal()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-amber-500/20 whitespace-nowrap cursor-pointer">
+                                🔄 Switch Account
+                            </button>
+                            <button type="button" onclick="dismissCrossWalletReminder()" class="px-2 py-1.5 rounded-lg bg-cosmic-800 hover:bg-cosmic-700 text-gray-400 hover:text-white text-xs transition" title="Dismiss notice">✕</button>
+                        </div>
+                    </div>
+                </div>
+
+
+            </div>
+
+            <!-- Mining Diagnostics & Block Ledger -->
+            <div class="lg:col-span-5 space-y-4">
+                <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-5">
+                    <h3 class="text-xs font-mono text-gray-400 uppercase tracking-wider mb-3">Live Consensus Radar</h3>
+                    <div class="space-y-2 text-xs font-mono">
+                        <!-- Canonical Algorithm Engine Row -->
+                        <div class="p-2.5 rounded bg-cosmic-900/60 border border-cosmic-700 space-y-1">
+                            <div class="flex justify-between items-center text-xs font-mono">
+                                <span class="text-gray-400 text-left">Algorithm Engine:</span>
+                                <span class="text-neon-green font-bold text-right flex items-center justify-end space-x-1">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-neon-green inline-block"></span>
+                                    <span>Equi-X Core (Canonical PoW)</span>
+                                </span>
+                            </div>
+                            <div class="text-[10px] text-gray-400 leading-snug">
+                                Authentic memory-hard Wagner collision search by Tevador (<code class="text-amber-300 font-mono">equix_core.wasm</code>). Bounded &lt; 32 MB RAM for mobile browsers.
+                            </div>
+                        </div>
+
+                        <div class="flex justify-between items-center p-2 rounded bg-cosmic-900/60 border border-cosmic-700 text-xs font-mono">
+                            <span class="text-gray-400 text-left">Target Bits:</span>
+                            <span id="diagTargetBits" class="text-neon-cyan text-right font-bold">12 bits (Equi-X Canonical)</span>
+                        </div>
+                        <div class="flex justify-between items-center p-2 rounded bg-cosmic-900/60 border border-cosmic-700 text-xs font-mono">
+                            <span class="text-gray-400 text-left">On-Chain Speed Limit:</span>
+                            <span class="text-neon-green text-right font-bold">1 Submission per 8-Hour Round</span>
+                        </div>
+                        <div class="flex justify-between items-center p-2 rounded bg-cosmic-900/60 border border-cosmic-700 text-xs font-mono">
+                            <span class="text-gray-400 text-left whitespace-nowrap">Proof Verification:</span>
+                            <span class="text-white text-right font-bold">Native 0x09 BLAKE2F (~20k gas/proof)</span>
+                        </div>
+                        <div class="flex justify-between items-center p-2 rounded bg-cosmic-900/60 border border-cosmic-700 text-xs font-mono">
+                            <span class="text-gray-400 text-left">Permissionless Access:</span>
+                            <span class="text-neon-cyan font-mono text-right font-bold">100% Open Silicon</span>
+                        </div>
+                        <div class="p-2 rounded bg-cosmic-900/60 border border-cosmic-700 space-y-1.5">
+                            <div class="flex justify-between items-center text-xs font-mono">
+                                <span class="text-gray-400 text-left">Node / L3 Relay:</span>
+                                <select id="selectRelayMode" class="px-2 py-0.5 bg-cosmic-800 border border-cosmic-600 rounded text-neon-green text-[11px] font-mono text-right focus:outline-none focus:border-amber-400" onchange="onRelayModeChange(this.value)">
+                                    <option value="default" selected>Direct Base L2 (Default)</option>
+                                    <option value="custom">Custom Node / L3 Relay</option>
+                                </select>
+                            </div>
+                            <div id="customRelayContainer" class="hidden pt-1">
+                                <input id="inputRelayEndpoint" type="text" class="w-full px-2 py-1 bg-cosmic-800 border border-cosmic-600 rounded text-neon-green text-[10px] font-mono focus:outline-none focus:border-amber-400" placeholder="https://mainnet.base.org" title="Custom Relay, L3 Sequencer, or Base RPC URL" onchange="updateRelayEndpoint(this.value)">
+                                <div class="flex justify-between items-center text-[9px] text-gray-400 font-mono mt-0.5">
+                                    <span class="text-gray-500 text-left">Sample format:</span>
+                                    <span class="text-right text-gray-400"><code class="text-amber-300">https://mainnet.base.org</code></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-5">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 id="lblRecentBlocksHeading" class="text-xs font-mono text-neon-green uppercase tracking-wider font-bold">Recently Solved Solutions</h3>
+                    </div>
+                    <div id="recentBlocksList" class="space-y-2 text-xs font-mono max-h-56 overflow-y-auto terminal-scroll">
+                        <div id="emptyRecentBlocksPlaceholder" class="p-2.5 rounded bg-cosmic-900/60 border border-cosmic-700 text-gray-400 text-center text-xs">
+                            No proofs buffered yet this session. Click Start Brewing!
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BENEFACTOR WALL & PATRON LEADERBOARD (FULL WIDTH MAIN PAGE) -->
+            <div id="patronWallSection" class="scroll-mt-36 lg:col-span-12 bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 relative overflow-hidden space-y-6">
+                <!-- Cosmic background glow -->
+                <div class="absolute -right-20 -top-20 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -left-20 -bottom-20 w-80 h-80 bg-neon-cyan/5 rounded-full blur-3xl pointer-events-none"></div>
+
+                <!-- Section Header -->
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10 border-b border-cosmic-700/80 pb-5">
+                    <div>
+                        <div class="flex items-center space-x-2.5 flex-wrap">
+                            <span class="text-xl font-bold text-white flex items-center space-x-2">
+                                <span>🏆 Galactic Wall of Honor</span>
+                            </span>
+                            <span class="px-2.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold uppercase tracking-wider">
+                                Reservoir Patrons (Live On-Chain)
+                            </span>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-1 font-mono">
+                            Permissionless protocol patrons fuel the Hydrological Reservoir (dripping 80% to Routine Miner Rain + 20% to Galactic Motherlode Vault). 
+                            <span class="text-amber-300 font-medium">All sponsorships are permanently burned.</span>
+                        </p>
+                    </div>
+
+                    <!-- Right Controls / Stats -->
+                    <div class="flex items-center space-x-2.5 flex-shrink-0 flex-wrap sm:flex-nowrap">
+                        <div class="bg-cosmic-900/80 px-3.5 py-2 rounded-xl border border-cosmic-700 text-right font-mono">
+                            <div id="lblSponsoringPoolTitle" class="text-[10px] text-gray-400 uppercase">Era 1 Burn Total</div>
+                            <div id="statTotalSponsored" class="text-sm font-bold text-neon-green">117,200 $XBUX</div>
+                        </div>
+                        <div class="bg-cosmic-900/80 px-3.5 py-2 rounded-xl border border-cosmic-700 text-right font-mono">
+                            <div class="text-[10px] text-gray-400 uppercase">Hydrological Reservoir</div>
+                            <div id="statReservoirWall" class="text-sm font-bold text-cyan-400">0 $XBUX</div>
+                        </div>
+                        <button onclick="toggleSponsorForm()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-dark text-black font-bold font-mono text-xs tracking-wider shadow-lg shadow-amber-500/20 hover:brightness-110 active:scale-95 transition flex items-center space-x-1.5 cursor-pointer">
+                            <span>🔥 BURN TO SPONSOR</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Collapsible "Burn to Sponsor" Panel (Positioned ABOVE the 4 Tier Boxes) -->
+                <div id="sponsorFormPanel" class="hidden p-5 rounded-xl bg-gradient-to-br from-cosmic-900 via-cosmic-900 to-amber-950/30 border border-amber-500/40 space-y-4 relative z-10 shadow-2xl shadow-amber-500/10">
+                    <div class="flex items-center justify-between border-b border-cosmic-700/60 pb-3">
+                        <div>
+                            <h4 class="text-sm font-bold text-white flex items-center space-x-2">
+                                <span>🔥 Sponsor the SpaceBux Hydrological Reservoir</span>
+                            </h4>
+                            <p class="text-[11px] text-gray-400 font-mono mt-0.5">
+                                Burn $XBUX to fuel the Hydrological Reservoir (80% routine miner rain + 20% Motherlode vault). Rankings renew each 4-year Era; #1 Marquee is protected by a 1-Motherlode or 90-Round Immunity Shield.
+                            </p>
+                        </div>
+                        <button onclick="toggleSponsorForm()" class="text-gray-400 hover:text-white font-mono text-xs cursor-pointer">✕ Close</button>
+                    </div>
+
+                    <!-- On-Deck Challenger Staging Display -->
+                    <div class="p-3.5 rounded-xl bg-cosmic-800/90 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-mono text-xs shadow-inner">
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center space-x-2">
+                                <span>⚡ ON-DECK TO PRESENT NEXT MOTHERLODE BOUNTY</span>
+                            </div>
+                            <div class="text-sm font-bold text-white mt-1 flex items-center space-x-2">
+                                <span id="onDeckSponsorDisplay" class="text-neon-cyan">None (Open from 50,000 $XBUX Floor)</span>
+                            </div>
+                            <div class="text-[11px] text-gray-400 mt-0.5">
+                                Current Staged Bid: <span id="onDeckRecordDisplay" class="text-amber-300 font-bold">0</span> $XBUX
+                            </div>
+                        </div>
+                        <div class="text-left sm:text-right flex-shrink-0">
+                            <div class="text-[10px] text-gray-400">Next Challenger Min Bid (+10%):</div>
+                            <div id="onDeckMinBidDisplay" class="text-sm font-bold text-neon-green">50,000 $XBUX</div>
+                            <button type="button" onclick="setSponsorOnDeckPreset()" class="mt-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold cursor-pointer transition">
+                                ⚡ Quick Set On-Deck Bid
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 font-mono text-xs">
+                        <div>
+                            <label class="block text-[11px] text-gray-400 mb-1">Your Sponsor Handle / Name *</label>
+                            <input id="inputSponsorName" type="text" placeholder="e.g. @CoffeeWhale or BaseDAO" class="w-full px-3 py-2 bg-cosmic-800 border border-cosmic-600 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-gray-400 mb-1">Contribution Amount ($XBUX) *</label>
+                            <input id="inputSponsorAmount" type="number" step="100" min="1000" placeholder="1000" class="w-full px-3 py-2 bg-cosmic-800 border border-cosmic-600 rounded-lg text-amber-300 font-bold font-mono focus:outline-none focus:border-amber-400">
+                        </div>
+                    </div>
+
+                    <div class="font-mono text-xs">
+                        <label class="block text-[11px] text-gray-400 mb-1">Community Slogan / Memo (Max 80 chars)</label>
+                        <input id="inputSponsorMemo" type="text" maxlength="80" value="Roasting blocks on open silicon! ☕🚀" placeholder="e.g. Roasting blocks on open silicon! ☕🚀" class="w-full px-3 py-2 bg-cosmic-800 border border-cosmic-600 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400">
+                    </div>
+
+                    <!-- Quick Preset Amount Chips -->
+                    <div class="flex items-center space-x-2 flex-wrap font-mono text-xs pt-1">
+                        <span class="text-gray-400 text-[11px]">Quick presets:</span>
+                        <button onclick="setSponsorPreset(1000)" class="px-2.5 py-1 rounded bg-cosmic-800 hover:bg-cosmic-700 text-amber-300 border border-cosmic-600 text-[11px] cursor-pointer">1,000 $XBUX</button>
+                        <button onclick="setSponsorPreset(10000)" class="px-2.5 py-1 rounded bg-cosmic-800 hover:bg-cosmic-700 text-amber-300 border border-cosmic-600 text-[11px] cursor-pointer">10,000 $XBUX</button>
+                        <button onclick="setSponsorPreset(25000)" class="px-2.5 py-1 rounded bg-cosmic-800 hover:bg-cosmic-700 text-amber-300 border border-cosmic-600 text-[11px] cursor-pointer">25,000 $XBUX</button>
+                        <button id="btnMarqueePreset" onclick="setSponsorMarqueePreset()" class="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer">👑 Claim Stadium Marquee</button>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2 border-t border-cosmic-700/60 font-mono text-xs">
+                        <div class="text-gray-400">
+                            Available in your wallet: <span id="lblSponsorWalletBalance" class="text-amber-400 font-bold">0.00</span> $XBUX
+                        </div>
+                        <button onclick="submitUserSponsorship()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-dark text-black font-bold font-mono text-xs tracking-wider shadow-lg shadow-amber-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer">
+                            🔥 BURN & SPONSOR RESERVOIR
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tiers Explainer Cards -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs relative z-10">
+                    <div class="p-3 rounded-xl bg-cosmic-900/70 border border-amber-500/40 relative overflow-hidden">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] text-amber-300 font-bold uppercase">Tier 1</span>
+                            <span class="text-xs">👑</span>
+                        </div>
+                        <div class="text-sm font-bold text-white mt-0.5">Stadium Marquee</div>
+                        <div class="text-[10px] text-gray-400 mt-1">#1 Top Bid (+10% escalator · 50k Floor). Titles the Motherlode Vault with 1-Motherlode or 90-round shield.</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-cosmic-900/70 border border-yellow-500/30">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] text-yellow-300 font-bold uppercase">Tier 2</span>
+                            <span class="text-xs">⭐</span>
+                        </div>
+                        <div class="text-sm font-bold text-white mt-0.5">Supernova Patron</div>
+                        <div class="text-[10px] text-gray-400 mt-1">≥ 25,000 $XBUX. Gold badge, verified on-chain Proof-of-Burn, permanent wall listing.</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-cosmic-900/70 border border-cyan-500/30">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] text-cyan-300 font-bold uppercase">Tier 3</span>
+                            <span class="text-xs">💫</span>
+                        </div>
+                        <div class="text-sm font-bold text-white mt-0.5">Pulsar Benefactor</div>
+                        <div class="text-[10px] text-gray-400 mt-1">≥ 10,000 $XBUX. Silver badge, on-chain community memo, verified rank.</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-gradient-to-br from-cosmic-900/90 to-orange-950/20 border border-orange-500/40 shadow-sm shadow-orange-500/10">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] text-orange-400 font-bold uppercase">Tier 4</span>
+                            <span class="text-xs">☄️</span>
+                        </div>
+                        <div class="text-sm font-bold text-white mt-0.5">Comet Supporter</div>
+                        <div class="text-[10px] text-gray-400 mt-1">≥ 1,000 $XBUX. Bronze badge, community shoutout in global telemetry.</div>
+                    </div>
+                </div>
+
+                <!-- Active Burn Feed Ticker -->
+                <div class="p-2.5 rounded-xl bg-cosmic-900/90 border border-cosmic-700/80 flex items-center space-x-3 text-xs font-mono relative z-10 overflow-hidden">
+                    <div class="flex items-center space-x-1.5 flex-shrink-0 text-amber-300 font-bold text-[11px]">
+                        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                        <span>ACTIVE BURN FEED:</span>
+                    </div>
+                    <div id="patronLiveTicker" class="text-gray-300 text-[11px] truncate flex-grow">
+                        Loading live sponsorship transactions...
+                    </div>
+                    <div class="text-[10px] text-gray-500 flex-shrink-0 hidden sm:block">
+                        Auto-updates in real time
+                    </div>
+                </div>
+
+                <!-- Era Selector & Hall of Fame Status Bar -->
+                <div class="flex items-center gap-3 bg-cosmic-900/60 p-3 rounded-xl border border-cosmic-700/70 text-xs font-mono relative z-10">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-gray-400">Era Roll:</span>
+                        <select id="selectEraRoll" class="px-2.5 py-1 bg-cosmic-800 border border-cosmic-600 rounded text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer" onchange="onEraRollChange(this.value)">
+                            <option value="1" selected>Era 1: Active (Rounds 0 to 4,379)</option>
+                            <option value="alltime">🏛️ All-Time Titans (Cumulative 256-Year Roll)</option>
+                        </select>
+                        <span id="badgeEraStatus" class="px-2 py-0.5 rounded text-[10px] font-bold bg-neon-green/20 text-neon-green border border-neon-green/40">
+                            ACTIVE ERA
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Patron Leaderboard Table -->
+                <div class="overflow-x-auto relative z-10">
+                    <table class="w-full text-left font-mono text-xs">
+                        <thead>
+                            <tr class="text-gray-400 border-b border-cosmic-700/80 text-[11px] uppercase tracking-wider">
+                                <th class="py-3 px-3">Rank</th>
+                                <th class="py-3 px-3">Benefactor</th>
+                                <th class="py-3 px-3">Tier</th>
+                                <th id="thTotalSponsoring" class="py-3 px-3">Era 1 Burn Total</th>
+                                <th class="py-3 px-3">Community Memo</th>
+                                <th class="py-3 px-3 text-right">Activity</th>
+                            </tr>
+                        </thead>
+                        <tbody id="patronTableBody" class="divide-y divide-cosmic-700/50">
+                            <!-- Populated dynamically by app.js -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Footer note -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between pt-2 border-t border-cosmic-700/60 text-[11px] text-gray-400 font-mono relative z-10 gap-2">
+                    <span>⚡ 4-Year Era Cadence (4,380 rounds): Rankings reset every Era; past benefactors are preserved in All-Time Titans.</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: KMV SOLUTION BUFFER (k=8) -->
+        <section id="paneKmv" class="hidden space-y-6">
+            <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 space-y-5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-cosmic-700">
+                    <div>
+                        <div class="flex items-center space-x-2">
+                            <h3 class="text-lg font-bold text-white flex items-center space-x-2">
+                                <span>🎯 KMV Solution Buffer</span>
+                                <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 font-bold">k = 8 Order Estimator</span>
+                            </h3>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-1 font-mono">
+                            Current Round: <span id="lblKmvEpochTitle" class="text-amber-400 font-bold">Round #1 (3-Min Active Window)</span> · Retaining top 8 lowest digests to prove statistical hashrate on Base L2.
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-3 text-xs font-mono">
+                        <div class="px-3 py-1.5 rounded-lg bg-cosmic-900 border border-cosmic-700">
+                            <span class="text-gray-400">Filled Slots: </span>
+                            <span id="lblKmvCount" class="text-neon-green font-bold">0 / 8</span>
+                        </div>
+                        <div class="px-3 py-1.5 rounded-lg bg-cosmic-900 border border-cosmic-700">
+                            <span class="text-gray-400">8th Cutoff (d₈): </span>
+                            <span id="lblKmvCutoff" class="text-neon-cyan font-bold">—</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Info Banner -->
+                <div class="p-3.5 rounded-xl bg-cosmic-900/80 border border-cosmic-700 text-xs font-mono text-gray-300 flex items-start space-x-3">
+                    <span class="text-lg" id="iconKmvInfo">⚖️</span>
+                    <div id="bannerKmvInfo" class="text-[11px] leading-relaxed">
+                        <span class="text-amber-300 font-bold">How the KMV Buffer Works:</span> During the 8-hour round, your device retains its <span class="text-neon-cyan font-bold">8 lowest (strongest) hash digests</span>. When the round closes, only these 8 proofs are submitted on-chain (<span class="text-neon-green">1 single batch transaction instead of thousands</span>), allowing the contract to mathematically verify your exact relative hashrate with zero chain bloat.
+                    </div>
+                </div>
+
+                <!-- Buffer Table -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left font-mono text-xs">
+                        <thead>
+                            <tr class="text-gray-400 border-b border-cosmic-700/60 text-[11px] uppercase tracking-wider">
+                                <th class="py-2.5 px-3">Slot / Rank</th>
+                                <th class="py-2.5 px-3">Quality (Zero Bits)</th>
+                                <th class="py-2.5 px-3">Cryptographic Digest</th>
+                                <th class="py-2.5 px-3">Nonce</th>
+                                <th class="py-2.5 px-3 text-right">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kmvTableBody" class="divide-y divide-cosmic-700/40">
+                            <!-- Populated dynamically by app.js -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Submit Action Panel & Auto-Pilot Dispatch -->
+                <div class="p-4 rounded-xl bg-cosmic-900 border border-cosmic-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="space-y-2">
+                        <div class="flex items-center space-x-2">
+                            <span class="text-xs font-bold text-white font-mono flex items-center space-x-1.5">
+                                <span>🚀 On-Chain Round Dispatch</span>
+                                <span class="text-[10px] text-neon-green bg-neon-green/10 px-2 py-0.5 rounded border border-neon-green/30 font-normal">Base L2 Ready</span>
+                            </span>
+                        </div>
+
+                        <!-- Auto-Submit & Auto-Collect Checkboxes with Gas Tank Indicator (Solo Miner Only) -->
+                        <div class="flex flex-wrap items-center gap-3 pt-1">
+                            <label class="flex items-center space-x-2 cursor-not-allowed opacity-90 bg-cosmic-800/90 px-3 py-1.5 rounded-lg border border-neon-green/35 transition" title="Required for Solo Mode: Auto-dispatches 8 KMV proofs at round close (Manual Submit also supported cleanly)">
+                                <input type="checkbox" id="chkAutoSubmit" checked disabled class="w-4 h-4 text-neon-cyan bg-cosmic-900 border-cosmic-600 rounded focus:ring-neon-cyan focus:ring-1 cursor-not-allowed">
+                                <span class="text-xs font-mono font-bold text-white flex items-center flex-wrap gap-1.5">
+                                    <span>⚡ Auto-Submit Work</span>
+                                    <span class="text-[9px] text-amber-300 font-mono bg-amber-950/80 border border-amber-700/80 px-1 py-0.2 rounded font-bold">REQUIRED</span>
+                                    <span class="text-[9px] text-emerald-400 font-mono bg-emerald-950/80 border border-emerald-800/80 px-1 py-0.2 rounded font-bold">SOLO ONLY</span>
+                                </span>
+                            </label>
+
+                            <label class="flex items-center space-x-2 cursor-pointer bg-cosmic-800/90 hover:bg-cosmic-800 px-3 py-1.5 rounded-lg border border-cosmic-700 hover:border-emerald-500/50 transition" title="Solo Miner Only: Automatically collect closed round rewards">
+                                <input type="checkbox" id="chkAutoClaim" onchange="toggleAutoClaim(this.checked)" class="w-4 h-4 text-emerald-400 bg-cosmic-900 border-cosmic-600 rounded focus:ring-emerald-400 focus:ring-1 cursor-pointer">
+                                <span class="text-xs font-mono font-bold text-white flex items-center space-x-1.5">
+                                    <span>🎁 Auto-Collect Rewards</span>
+                                    <span class="text-[9px] text-emerald-400 font-mono bg-emerald-950/80 border border-emerald-800/80 px-1 py-0.2 rounded font-bold">SOLO ONLY</span>
+                                    <span id="badgeAutoClaimActive" class="hidden text-[9px] text-neon-green bg-neon-green/20 border border-neon-green/40 px-1.5 py-0.2 rounded font-bold animate-pulse">ACTIVE</span>
+                                </span>
+                            </label>
+
+                            <!-- Mini Gas Tank Pill -->
+                            <div class="flex items-center space-x-2 bg-cosmic-800/60 px-3 py-1.5 rounded-lg border border-cosmic-700/80 text-[11px] font-mono">
+                                <span class="text-gray-400">⛽ Gas Tank <span class="text-[9px] text-amber-300 font-mono">(Solo)</span>:</span>
+                                <span id="lblGasTankStatusMini" class="font-bold text-amber-300">0.0000 ETH</span>
+                                <button onclick="quickDepositFeeBuffer()" class="text-neon-cyan hover:underline ml-1 font-semibold">+ Deposit</button>
+                                <button onclick="switchTab('paneWallet')" class="text-gray-400 hover:text-gray-200 text-[10px]" title="Manage Gas Tank">⚙️</button>
+                            </div>
+                        </div>
+
+                        <p class="text-[10px] text-gray-400 font-mono">
+                            <span class="text-amber-300 font-semibold">[Solo Miners Only]</span> When brewing with <span class="text-neon-cyan font-bold">Auto-Submit Work</span> ON and a funded Gas Tank, your Gas Tank automatically seeds new rounds (Era-based Spark Bounty, ~3.20 $XBUX in Era 1) and dispatches your 8 KMV proofs at round close. (Pool miners stream shares with 0 gas; the coordinator handles submission).
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 flex-shrink-0 self-start md:self-center">
+                        <button id="btnSubmitKmvWork" onclick="submitKmvWorkNow()" disabled class="px-5 py-2.5 rounded-xl bg-cosmic-700/60 text-gray-400 font-mono font-bold text-xs cursor-not-allowed border border-cosmic-600/50 flex items-center space-x-2">
+                            <span>BUFFER ACCUMULATING (<span id="lblBtnSubmitCount">0</span>/8)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- On-Chain Round Reward Claim Banner (Dynamic) -->
+                <div id="claimCard" class="hidden p-4 rounded-xl bg-gradient-to-r from-emerald-950/70 via-cosmic-900 to-emerald-950/70 border border-emerald-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <div class="text-xs font-bold text-neon-green flex items-center space-x-1.5 font-mono">
+                            <span>🎉 Closed Round Rewards Ready to Claim!</span>
+                        </div>
+                        <p class="text-[11px] text-gray-300 font-mono mt-0.5">
+                            You have verified hashrate weight in closed round(s): <span id="lblClaimableRounds" class="text-white font-bold">#0</span>.
+                        </p>
+                        <p class="text-[9px] text-gray-500 font-mono mt-1 italic">
+                            * Free gas is sponsored by the protocol Paymaster while promotional allocation lasts. If exhausted, miners cover standard Base L2 network gas (&lt; $0.001 in ETH).
+                            <button type="button" onclick="if (typeof unlockClaimMutex === 'function') unlockClaimMutex(); if (typeof updateClaimableRoundsUI === 'function') updateClaimableRoundsUI();" class="ml-2 text-amber-400 hover:text-amber-300 underline cursor-pointer bg-transparent border-0 p-0 text-[9px] font-mono">Stuck? Reset</button>
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 flex-shrink-0">
+                        <button id="btnClaimRounds" class="px-5 py-2.5 rounded-xl bg-neon-green hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-neon-green/20 flex items-center space-x-2 cursor-pointer">
+                            <span>⚡ MINT REWARDS TO WALLET</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Offline Resilient Vault Proof Claim Banner (Failsafe 1) -->
+                <div id="vaultClaimCard" class="hidden p-4 rounded-xl bg-gradient-to-r from-amber-950/70 via-cosmic-900 to-amber-950/70 border border-amber-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <div class="text-xs font-bold text-amber-400 flex items-center space-x-1.5 font-mono">
+                            <span>🛡️ Offline Vault Rewards Cached in Browser!</span>
+                        </div>
+                        <p class="text-[11px] text-gray-300 font-mono mt-0.5">
+                            Cached Merkle proof(s) ready for direct on-chain claim in round(s): <span id="lblVaultClaimableRounds" class="text-white font-bold">#0</span>.
+                        </p>
+                        <p class="text-[10px] text-gray-400 font-mono mt-0.5">
+                            Total Unclaimed: <span id="lblVaultClaimableAmount" class="text-amber-300 font-bold">0.00</span> $XBUX (Independent of pool server status)
+                        </p>
+                        <p class="text-[9px] text-gray-500 font-mono mt-1 italic">
+                            * Free gas is sponsored by the protocol Paymaster while promotional allocation lasts. If exhausted, miners cover standard Base L2 network gas (&lt; $0.001 in ETH).
+                            <button type="button" onclick="if (typeof unlockClaimMutex === 'function') unlockClaimMutex(); if (typeof updateClaimableRoundsUI === 'function') updateClaimableRoundsUI();" class="ml-2 text-amber-400 hover:text-amber-300 underline cursor-pointer bg-transparent border-0 p-0 text-[9px] font-mono">Stuck? Reset</button>
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 flex-shrink-0">
+                        <button id="btnClaimVaultRounds" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-amber-400/20 flex items-center space-x-2 cursor-pointer">
+                            <span>⚡ DIRECT CLAIM ALL (1 Tx · On-Chain)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Motherlode Finder Bounty Claim Banner -->
+                <div id="finderClaimCard" class="hidden p-4 rounded-xl bg-gradient-to-r from-amber-950/80 via-purple-950/50 to-amber-950/80 border border-amber-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-amber-500/10">
+                    <div>
+                        <div class="text-xs font-bold text-amber-300 flex items-center space-x-1.5 font-mono">
+                            <span>🏆 Pool Motherlode Finder Bounty Ready!</span>
+                        </div>
+                        <p class="text-[11px] text-gray-200 font-mono mt-0.5">
+                            Your Golden Nonce won the Finder Bounty in round(s): <span id="lblFinderClaimableRounds" class="text-white font-bold">#0</span>.
+                        </p>
+                        <p class="text-[10px] text-amber-200/90 font-mono mt-0.5">
+                            Total Finder Bounty: <span id="lblFinderClaimableAmount" class="text-amber-300 font-bold">0.00</span> $XBUX
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 flex-shrink-0">
+                        <button id="btnClaimFinderBountyBanner" type="button" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-amber-400/25 flex items-center space-x-2 cursor-pointer">
+                            <span>🏆 CLAIM FINDER BOUNTY</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="pt-1 border-t border-cosmic-700/60 text-[11px] text-gray-400 font-mono">
+                    <span>Active Nonce Search: Workers re-rank this buffer automatically as better solutions are found.</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: WALLETS, GAS, LEDGER -->
+        <section id="paneWallet" class="hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Account -->
+            <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 space-y-6">
+                <div>
+                    <h3 class="text-lg font-bold text-white">SpaceBux Wallet</h3>
+                    <p class="text-xs text-gray-400 mt-1">Manage and transfer your tokens on Base L2.</p>
+                </div>
+
+                <div class="p-4 bg-cosmic-900 rounded-xl border border-cosmic-700 space-y-2">
+                    <div class="text-xs font-mono text-gray-400">Active Wallet Address:</div>
+                    <div class="flex items-center justify-between font-mono text-xs text-amber-300">
+                        <span id="displayWalletAddress" class="break-all text-gray-400">Not Connected</span>
+                        <button class="ml-2 text-gray-400 hover:text-white px-2 py-1 rounded bg-cosmic-800 text-[10px]" onclick="copyAddress()">Copy</button>
+                    </div>
+                </div>
+
+                <!-- Web3 On-Chain Wallet Hub -->
+                <div class="p-4 bg-gradient-to-br from-cosmic-900 via-coffee-950/30 to-cosmic-900 rounded-xl border border-amber-500/30 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-neon-green animate-pulse"></span>
+                            <span class="text-xs font-bold text-white font-mono uppercase tracking-wider">Web3 On-Chain Hub</span>
+                        </div>
+                        <span id="lblWeb3StatusBadge" class="px-2 py-0.5 text-[10px] font-mono rounded bg-cosmic-700 text-gray-300 border border-cosmic-600">Base Mainnet (8453)</span>
+                    </div>
+
+                    <!-- Quick Action Buttons -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <button onclick="openWalletModal()" class="px-3 py-2 bg-gradient-to-r from-blue-600/30 to-indigo-600/30 hover:from-blue-600/40 hover:to-indigo-600/40 border border-blue-500/50 rounded-lg text-blue-300 font-mono text-xs font-semibold flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer" title="Open Wallet Controller (Switch accounts or wallets)">
+                            <span>🔄 Switch / Manage Wallet</span>
+                        </button>
+
+                        <button id="btnTabAddToken" onclick="addTokenToWallet()" class="px-3 py-2 bg-gradient-to-r from-amber-500/20 to-coffee-500/20 hover:from-amber-500/30 hover:to-coffee-500/30 border border-amber-500/50 rounded-lg text-amber-300 font-mono text-xs font-semibold flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer" title="Track $XBUX token in your wallet">
+                            <span>Add $XBUX Ticker to Wallet</span>
+                        </button>
+                    </div>
+
+                    <!-- Token Contract Display with 1-Click Copy and BaseScan Link -->
+                    <div class="pt-2 border-t border-cosmic-700/60 flex items-center justify-between text-[11px] font-mono text-gray-400">
+                        <div class="flex items-center space-x-1.5 truncate mr-2">
+                            <span class="text-gray-500">Contract:</span>
+                            <span id="lblTokenContractSnippet" class="text-amber-300 font-bold truncate">0x9eE5...7CE0</span>
+                        </div>
+                        <div class="flex items-center space-x-2 flex-shrink-0">
+                            <button onclick="copyTokenContractAddress()" class="px-2 py-0.5 rounded bg-cosmic-800 hover:text-white text-[10px] border border-cosmic-700">Copy</button>
+                            <a id="linkBaseScanToken" href="https://sepolia.basescan.org/address/0x9eE54AbBF56F199E281FFCc15A5930c41D407CE0" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-cosmic-800 hover:text-amber-300 text-[10px] border border-cosmic-700 text-amber-400">BaseScan ↗</a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pre-Funded Gas Tank / Fee Buffer Card -->
+                <div class="p-5 bg-gradient-to-br from-cosmic-900 via-coffee-950/20 to-cosmic-900 rounded-xl border border-neon-cyan/40 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-2">
+                            <span class="text-lg">⛽</span>
+                            <div>
+                                <h4 class="text-xs font-bold text-white font-mono uppercase tracking-wider">Gas Tank (Auto-Mining Fee Buffer)</h4>
+                                <p class="text-[10px] text-gray-400 font-mono">Used when brewing with Auto-Submit ON to auto-seed rounds (Era-based Spark Bounty, ~3.20 $XBUX in Era 1) &amp; submit 8 KMV proofs without MetaMask popups.</p>
+                            </div>
+                        </div>
+                        <span id="badgeGasTankStatus" class="px-2 py-0.5 text-[10px] font-mono rounded bg-cosmic-700 text-gray-400 border border-cosmic-600 font-bold">Unfunded</span>
+                    </div>
+
+                    <div class="p-3 bg-cosmic-950/80 rounded-lg border border-cosmic-800 space-y-2 text-xs font-mono">
+                        <div class="flex items-center justify-between text-gray-400">
+                            <span>Gas Fuel Reserve:</span>
+                            <span id="lblGasTankBalance" class="text-sm font-bold text-neon-green">0.0000 ETH</span>
+                        </div>
+                        <div class="flex items-center justify-between text-gray-400">
+                            <span>Spark Bounty Stash:</span>
+                            <div class="flex items-center space-x-2">
+                                <span id="lblGasTankXbuxBalance" class="text-sm font-bold text-amber-300">0.00 $XBUX</span>
+                                <button id="btnSweepGasTankTokensMini" onclick="sweepGasTankTokens()" class="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded text-[10px] text-amber-300 font-bold transition cursor-pointer">Sweep</button>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between text-gray-400 text-[11px]">
+                            <span>Session Address:</span>
+                            <div class="flex items-center space-x-1.5">
+                                <span id="lblGasTankAddress" class="text-gray-300 font-mono truncate max-w-[160px] sm:max-w-[200px]">0x...</span>
+                                <button onclick="copyGasTankAddress()" class="text-neon-cyan hover:underline text-[10px]">Copy</button>
+                            </div>
+                        </div>
+                        <div class="text-[10px] text-gray-500 pt-1 border-t border-cosmic-800">
+                            🛡️ 100% Non-Custodial: Ephemeral key lives solely in your browser storage. All $XBUX mining rewards and contract weights are minted directly to your connected wallet address (<span id="lblUserRecipientSnippet" class="text-amber-300 font-mono">0x...</span>).
+                        </div>
+                    </div>
+
+                    <!-- Gas Tank Actions -->
+                    <div class="space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="depositFeeBuffer('0.0002')" class="px-3 py-2 bg-neon-cyan/20 hover:bg-neon-cyan/30 border border-neon-cyan/50 rounded-lg text-neon-cyan font-mono text-xs font-bold transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                                <span>+ Deposit 0.0002 ETH</span>
+                            </button>
+                            <button onclick="promptCustomFeeBufferDeposit()" class="px-3 py-2 bg-cosmic-800 hover:bg-cosmic-700 border border-cosmic-600 rounded-lg text-gray-300 font-mono text-xs font-semibold transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                                <span>+ Custom Amount</span>
+                            </button>
+                        </div>
+                        <button onclick="withdrawFeeBuffer()" class="w-full px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 rounded-lg text-amber-300 font-mono text-xs font-semibold transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                            <span>💸 Sweep Remaining ETH Back to Wallet</span>
+                        </button>
+                        <button id="btnSweepGasTankTokensMain" onclick="sweepGasTankTokens()" class="w-full px-3 py-2 bg-gradient-to-r from-amber-500/20 to-neon-green/20 hover:from-amber-500/30 hover:to-neon-green/30 border border-amber-500/40 rounded-lg text-amber-300 font-mono text-xs font-bold transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                            <span>💎 Sweep All Gas Tank $XBUX to Wallet</span>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[10px] font-mono text-gray-500 pt-1">
+                        <span>Est. Submissions: <span id="lblEstSubmissions" class="text-gray-300 font-bold">~0 rounds</span> (~0.000005 ETH/round on Base L2)</span>
+                        <button onclick="exportSessionPrivateKey()" class="text-gray-500 hover:text-gray-300 underline">Export Key</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Base L2 Protocol Gas & Canonical Architecture Card -->
+            <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 space-y-4">
+                <div class="flex items-center space-x-2">
+                    <span class="text-xl">⚡</span>
+                    <div>
+                        <h3 class="text-base font-bold text-white font-mono uppercase tracking-wider">Base L2 Gas Economics</h3>
+                        <p class="text-xs text-gray-400 mt-0.5">Zero protocol fees · $0.00 contract fee extraction.</p>
+                    </div>
+                </div>
+
+                <div class="p-3 bg-cosmic-950/80 rounded-lg border border-cosmic-800 space-y-2 text-xs font-mono">
+                    <div class="flex items-center justify-between text-gray-400">
+                        <span>Contract Protocol Fees:</span>
+                        <span class="text-xs font-bold text-neon-green">$0.00 (0 ETH in contract)</span>
+                    </div>
+                    <div class="flex items-center justify-between text-gray-400">
+                        <span>KMV Proof Dispatch Gas:</span>
+                        <span class="text-xs font-bold text-neon-cyan">~0.000005 ETH (~$0.01)</span>
+                    </div>
+                    <div class="flex items-center justify-between text-gray-400">
+                        <span>JIT Spark Bounty:</span>
+                        <span class="text-xs font-bold text-amber-300">~3.20 $XBUX in Era 1 (Era-based)</span>
+                    </div>
+                    <div class="text-[10px] text-gray-400 pt-1.5 border-t border-cosmic-800/80">
+                        💡 Transfers: SpaceBux is a canonical ERC-20 token. For peer-to-peer transfers, use your connected MetaMask / Web3 wallet's native Send screen.
+                    </div>
+                </div>
+
+                <div class="p-3.5 bg-cosmic-900/60 rounded-lg border border-cosmic-700/60 space-y-1.5 text-[11px] font-mono text-gray-400">
+                    <div class="flex items-center justify-between text-white font-bold text-xs">
+                        <span id="lblCanonicalNetworkTitle">🔗 Canonical Base Sepolia Token</span>
+                        <span id="lblCanonicalChainBadge" class="text-[10px] text-neon-green font-normal">Base L2 (8453)</span>
+                    </div>
+                    <div id="lblCanonicalTokenAddress" class="text-amber-300 break-all select-all text-[11px]">
+                        0x9eE54AbBF56F199E281FFCc15A5930c41D407CE0
+                    </div>
+                    <div class="flex items-center justify-between pt-1 text-[10px]">
+                        <a id="linkCanonicalBaseScanToken" href="https://sepolia.basescan.org/token/0x9eE54AbBF56F199E281FFCc15A5930c41D407CE0" target="_blank" class="text-neon-cyan hover:underline flex items-center space-x-1">
+                            <span>View Contract on Basescan ↗</span>
+                        </a>
+                        <span class="text-gray-500">Decimals: 18 | Symbol: $XBUX | Token: SpaceBux</span>
+                    </div>
+                </div>
+
+                <!-- Gas Tank & Smart Wallet Mining FAQ -->
+                <div class="p-4 bg-cosmic-900/90 rounded-xl border border-cosmic-700 space-y-3">
+                    <div class="flex items-center space-x-2 text-white font-bold text-xs">
+                        <span>❓ Mining, Gas Tank &amp; Wallet FAQ</span>
+                    </div>
+
+                    <div class="space-y-2.5 text-[11px] font-mono leading-relaxed">
+                        <details class="bg-cosmic-950/70 p-2.5 rounded-lg border border-cosmic-800 group">
+                            <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between">
+                                <span>Why did MetaMask pop up asking for a signature while Solo Mining?</span>
+                                <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                            </summary>
+                            <p class="text-gray-300 mt-2 text-[10px] space-y-1">
+                                MetaMask only requests a signature in three situations:<br>
+                                <span class="text-neon-cyan">1. Auto-Claim of Closed Rounds:</span> When a round closes, the app prompts you to mint your accumulated $XBUX rewards to your wallet.<br>
+                                <span class="text-neon-cyan">2. Smart Account / Contract Wallet:</span> If your connected address has deployed contract code, the SpaceBux smart contract strictly enforces <code class="text-amber-200">msg.sender == recipient</code>. To protect your funds, the app cannot submit via the Gas Tank session EOA and must request your direct wallet signature.<br>
+                                <span class="text-neon-cyan">3. Empty Gas Tank:</span> If your Gas Tank balance drops below 0.000015 ETH, the app falls back to prompting your wallet for Base network gas.
+                            </p>
+                        </details>
+
+                        <details class="bg-cosmic-950/70 p-2.5 rounded-lg border border-cosmic-800 group">
+                            <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between">
+                                <span>What happens if I ignore or reject a MetaMask popup?</span>
+                                <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                            </summary>
+                            <p class="text-gray-300 mt-2 text-[10px]">
+                                <span class="text-neon-green font-bold">Reward Claims:</span> Nothing is lost! Your mining rewards remain securely recorded on-chain in the smart contract forever. You can mint them to your wallet at any time with 1 click.<br>
+                                <span class="text-amber-400 font-bold">Seed Pokes:</span> Another miner or the pool relayer will seed entropy for the round within seconds.<br>
+                                <span class="text-red-400 font-bold">Proof Submissions:</span> The transaction will not broadcast. If the transit grace window expires before confirmation, that specific round's buffer will expire and cannot be submitted.
+                            </p>
+                        </details>
+
+                        <details class="bg-cosmic-950/70 p-2.5 rounded-lg border border-cosmic-800 group">
+                            <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between">
+                                <span>How do I achieve 100% silent, unattended background mining?</span>
+                                <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                            </summary>
+                            <div class="text-gray-300 mt-2 text-[10px] space-y-1.5">
+                                <div><b class="text-neon-green">Option A: Switch to Syndicate Pool Mode ($0 Gas)</b><br>
+                                Syndicate Pool connects over a direct WebSocket to the coordinator. It requires <span class="text-white font-bold">$0 gas</span>, zero wallet popups, and runs completely unattended in background browser tabs.</div>
+                                <div><b class="text-neon-cyan">Option B: Use a standard EOA address with Gas Tank</b><br>
+                                In Solo Mode, connect with a regular Externally Owned Account (EOA) and deposit ~0.001 ETH into the Gas Tank. The ephemeral session signer will submit all 8 KMV proofs silently with zero MetaMask popups.</div>
+                            </div>
+                        </details>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Account Activity Ledger (Credits & Debits) -->
+            <div class="col-span-1 md:col-span-2 min-w-0 bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 space-y-4">
+                <!-- Copied On-Chain Closed Round Reward Claim Banner (Above Account Ledger) -->
+                <div id="ledgerClaimCard" class="hidden p-4 rounded-xl bg-gradient-to-r from-emerald-950/70 via-cosmic-900 to-emerald-950/70 border border-emerald-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-neon-green flex items-center space-x-1.5 font-mono">
+                            <span>🎉 Closed Round Rewards Ready to Claim!</span>
+                        </div>
+                        <p class="text-[11px] text-gray-300 font-mono mt-0.5">
+                            You have verified hashrate weight in closed round(s): <span id="lblLedgerClaimableRounds" class="text-white font-bold">#0</span>.
+                        </p>
+                        <p class="text-[9px] text-gray-500 font-mono mt-1 italic">
+                            * Free gas is sponsored by the protocol Paymaster while promotional allocation lasts. If exhausted, miners cover standard Base L2 network gas (&lt; $0.001 in ETH).
+                            <button type="button" onclick="if (typeof unlockClaimMutex === 'function') unlockClaimMutex(); if (typeof updateClaimableRoundsUI === 'function') updateClaimableRoundsUI();" class="ml-2 text-amber-400 hover:text-amber-300 underline cursor-pointer bg-transparent border-0 p-0 text-[9px] font-mono">Stuck? Reset</button>
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+                        <button id="btnLedgerClaimRounds" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-neon-green hover:brightness-110 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-neon-green/20 flex items-center justify-center space-x-2 cursor-pointer">
+                            <span>⚡ MINT REWARDS TO WALLET</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ledger Cross-Wallet Unclaimed Pool Bounties Reminder Banner -->
+                <div id="ledgerCrossWalletReminderCard" class="hidden p-4 rounded-xl bg-gradient-to-r from-amber-950/80 via-cosmic-900 to-amber-950/80 border border-amber-500/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-amber-300 font-mono flex items-center space-x-1.5">
+                            <span>💡</span>
+                            <span>Unclaimed Pool Bounties on Other Account</span>
+                        </div>
+                        <p id="lblLedgerCrossWalletReminder" class="text-[11px] text-gray-300 font-mono mt-0.5 break-all">
+                            Account 0x... has unclaimed pool rewards.
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 flex-shrink-0">
+                        <button type="button" onclick="openWalletModal()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-black font-mono font-bold text-xs tracking-wider transition shadow-lg shadow-amber-500/20 whitespace-nowrap cursor-pointer">
+                            🔄 Switch Account
+                        </button>
+                        <button type="button" onclick="dismissCrossWalletReminder()" class="px-2 py-1.5 rounded-lg bg-cosmic-800 hover:bg-cosmic-700 text-gray-400 hover:text-white text-xs transition" title="Dismiss notice">✕</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-cosmic-700 gap-2">
+                    <div>
+                        <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                            <span>📜 Recent Activity Ledger</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-neon-green/20 text-neon-green border border-neon-green/40 font-bold">Most Recent 300 Activity</span>
+                        </h3>
+                        <p class="text-xs text-gray-400 mt-0.5">On-chain verified routine KMV work payouts, spark entropy bounties, and claims.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button id="btnRefreshLedger" type="button" onclick="refreshAccountLedger(true)" class="px-3 py-1.5 rounded-lg bg-cosmic-700 hover:bg-cosmic-600 text-xs font-mono text-neon-cyan border border-neon-cyan/30 transition flex items-center space-x-1.5 cursor-pointer disabled:opacity-50">
+                            <span id="iconRefreshLedger" class="inline-block transition-transform duration-300">🔄</span>
+                            <span id="textRefreshLedger">Refresh Ledger</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left font-mono text-xs">
+                        <thead>
+                            <tr class="text-gray-400 border-b border-cosmic-700 text-[10px] uppercase tracking-wider">
+                                <th class="pb-2">Type / Source</th>
+                                <th class="pb-2">Round / Scope</th>
+                                <th class="pb-2">Performance Weight</th>
+                                <th class="pb-2 text-right">Credit / Debit</th>
+                                <th class="pb-2 text-right">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ledgerTableBody" class="divide-y divide-cosmic-700/60 text-gray-300">
+                            <tr>
+                                <td colspan="5" class="py-4 text-center text-gray-500">Click Refresh to synchronize on-chain ledger entries...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: TERMINAL MISSION LOG -->
+        <section id="paneTerminal" class="hidden min-h-[calc(100vh-140px)]">
+            <div class="bg-cosmic-900 border border-cosmic-700 rounded-2xl p-5 font-mono">
+                <div class="flex items-center justify-between pb-3 mb-3 border-b border-cosmic-700 text-xs">
+                    <span class="text-gray-400">Telemetry Stream & Event Ledger</span>
+                    <button class="text-gray-500 hover:text-gray-300 text-[10px]" onclick="clearTerminal()">Clear Log</button>
+                </div>
+                <div id="terminalBody" class="h-[65vh] min-h-[24rem] overflow-y-auto space-y-1 text-xs terminal-scroll">
+                    <div id="lblTerminalBootTarget" class="text-gray-500">[SYSTEM] SpaceBux Protocol Engine Initialized. Target: Base Sepolia L2.</div>
+                    <div class="text-gray-500">[SYSTEM] Ready for cryptographic mining and peer-to-peer transfers.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: SMART CONTRACT SOURCE & SPECS -->
+        <section id="paneContract" class="hidden space-y-4 font-mono text-xs">
+            <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-cosmic-700 mb-4 gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                            <span>🛰️ SpaceBuxSqrtEma.sol, SqrtEmaThrottle.sol &amp; EquiXVerifier.sol</span>
+                        </h3>
+                        <p class="text-gray-400 text-xs mt-0.5">Autonomous Base L2 Digital Commodity Protocol · Concave SQRT + 30-Day Asymmetric EMA Throttle &amp; Multi-Winner KMV Settlement</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded bg-neon-green/10 text-neon-green border border-neon-green/30 text-[11px] font-bold self-start sm:self-auto">
+                        0.00% VC · 100% PoW
+                    </span>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <span class="text-gray-400 text-[10px] uppercase">CreateX Salt Target:</span>
+                        <div class="text-amber-300 font-bold mt-0.5 break-all">0xC0FFEE...0000</div>
+                    </div>
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <span class="text-gray-400 text-[10px] uppercase">Precompile Verifier:</span>
+                        <div class="text-neon-cyan font-bold mt-0.5">Native 0x09 BLAKE2F (&lt; 20k gas)</div>
+                    </div>
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <span class="text-gray-400 text-[10px] uppercase">Consensus Mechanism:</span>
+                        <div class="text-neon-green font-bold mt-0.5">KMV (k=8) Order Statistic Batch</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <div class="flex items-center justify-between">
+                            <span class="text-gray-400 text-[10px] uppercase">SpaceBux Token ($XBUX · Design A1)</span>
+                            <a id="linkContractToken" href="https://sepolia.basescan.org/address/0x9eE54AbBF56F199E281FFCc15A5930c41D407CE0" target="_blank" rel="noopener noreferrer" class="text-neon-cyan hover:underline text-[10px]">BaseScan ↗</a>
+                        </div>
+                        <div id="lblContractTokenAddr" class="text-amber-300 font-bold mt-1 break-all select-all text-[11px]">0x9eE54AbBF56F199E281FFCc15A5930c41D407CE0</div>
+                    </div>
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <div class="flex items-center justify-between">
+                            <span class="text-gray-400 text-[10px] uppercase">EquiXVerifier</span>
+                            <a id="linkContractVerifier" href="https://sepolia.basescan.org/address/0x7C4b7A2E48d0e0DdeA9e36421653E4F02C9f47C1" target="_blank" rel="noopener noreferrer" class="text-neon-cyan hover:underline text-[10px]">BaseScan ↗</a>
+                        </div>
+                        <div id="lblContractVerifierAddr" class="text-gray-200 font-bold mt-1 break-all select-all text-[11px]">0x7C4b7A2E48d0e0DdeA9e36421653E4F02C9f47C1</div>
+                    </div>
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <div class="flex items-center justify-between">
+                            <span class="text-gray-400 text-[10px] uppercase">Syndicate Pool Vault V2 (20% Finder / 80% PPLNS)</span>
+                            <a id="linkContractSyndicate" href="https://sepolia.basescan.org/address/0x89f714520cd08A0743b351F07aA60557980fDC7B" target="_blank" rel="noopener noreferrer" class="text-neon-cyan hover:underline text-[10px]">BaseScan ↗</a>
+                        </div>
+                        <div id="lblContractSyndicateAddr" class="text-neon-green font-bold mt-1 break-all select-all text-[11px]">0x89f714520cd08A0743b351F07aA60557980fDC7B</div>
+                    </div>
+                    <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700">
+                        <div class="flex items-center justify-between">
+                            <span class="text-gray-400 text-[10px] uppercase">Hunter Pool Vault V2 (100% Finder Pass-Through)</span>
+                            <a id="linkContractHunter" href="https://sepolia.basescan.org/address/0x0dED1622Db11142328FBD1681c1B632F9000a2EC" target="_blank" rel="noopener noreferrer" class="text-neon-cyan hover:underline text-[10px]">BaseScan ↗</a>
+                        </div>
+                        <div id="lblContractHunterAddr" class="text-neon-cyan font-bold mt-1 break-all select-all text-[11px]">0x0dED1622Db11142328FBD1681c1B632F9000a2EC</div>
+                    </div>
+                </div>
+
+                <div class="bg-cosmic-900 p-4 rounded-xl border border-cosmic-700 text-gray-300 overflow-x-auto text-[11px] leading-relaxed">
+<pre>// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IEquiXVerifier} from "./EquiXVerifier.sol";
+
+/**
+ * @title SqrtEmaThrottle
+ * @notice Concave Square-Root Variable PoW Reward Throttle &amp; 30-Day Asymmetric EMA Ramp Cap.
+ */
+library SqrtEmaThrottle {
+    uint256 internal constant BPS_DIVISOR = 10_000;
+    uint256 internal constant MIN_THROTTLE_BPS = 200; // 2.00% hard floor
+    uint256 internal constant EMA_UP_DENOM = 12;      // alpha_up = 1/12 (~30d climb)
+    uint256 internal constant EMA_DOWN_DENOM = 2;     // alpha_down = 1/2 (fast decay)
+
+    function computeThrottleBps(uint256 w, uint256 targetWeight) internal pure returns (uint256) {
+        if (w == 0) return 0;
+        if (targetWeight == 0 || w &gt;= targetWeight) return BPS_DIVISOR;
+        uint256 root = Math.sqrt(Math.mulDiv(w, 1e16, targetWeight)); // &lt;= 1e8
+        uint256 bps = (BPS_DIVISOR * root) / 1e8;
+        return bps &lt; MIN_THROTTLE_BPS ? MIN_THROTTLE_BPS : bps;
+    }
+
+    function computeEffectiveWeight(
+        uint256 rawWeight,
+        uint256 emaWeight,
+        uint256 weightFloor,
+        bool rampCapEnabled
+    ) internal pure returns (uint256) {
+        if (rawWeight == 0) return 0;
+        if (!rampCapEnabled) return rawWeight;
+        uint256 cap = emaWeight * 2;
+        if (cap &lt; weightFloor) cap = weightFloor;
+        return rawWeight &lt; cap ? rawWeight : cap;
+    }
+
+    function updateActiveEma(uint256 localEma, uint256 effW, uint256 weightFloor, uint256 targetWeight)
+        internal pure returns (uint256 nextEma)
+    {
+        nextEma = effW &gt;= localEma
+            ? (localEma * (EMA_UP_DENOM - 1) + effW) / EMA_UP_DENOM
+            : (localEma + effW) / EMA_DOWN_DENOM;
+        if (nextEma &lt; weightFloor) nextEma = weightFloor;
+        if (nextEma &gt; targetWeight) nextEma = targetWeight;
+    }
+}
+
+/**
+ * @title SpaceBuxSqrtEma ($XBUX · Design A1)
+ * @notice Autonomous Mobile PoW Token (promote to SpaceBuxToken.sol for Mainnet 0xC0FFEE...0000):
+ *         The Smoother Curve (21B Cap), KMV (k=8) Settlement, SQRT+EMA Throttle,
+ *         Multi-Winner Motherlode Split, &amp; Hydrological Reservoir Sponsorship Engine.
+ */
+contract SpaceBuxSqrtEma is ERC20, ReentrancyGuard {
+    IEquiXVerifier public immutable verifier;
+    uint256 public immutable genesis;
+    uint256 public immutable maxDigest;
+    uint256 public immutable roundDuration;
+    uint256 public immutable targetWeight;   // 100,000 phone-equivalents on Base Sepolia
+    uint256 public immutable weightFloor;    // 0.0004 * targetWeight (matches 2% floor)
+    bool    public immutable rampCapEnabled; // true (2 * emaWeight anti-whale cap)
+
+    // Canonical Smoother Curve Constants (21B Hard Cap)
+    uint256 public constant ROUNDS_PER_ERA = 4380;        // ~4 years/era (8h mainnet rounds)
+    uint256 public constant TOTAL_ERAS = 64;              // 256 years base emission lifecycle
+    uint256 public constant MAX_SUPPLY = 21_000_000_000 * 10**18;
+    uint256 public constant ERA1_SUPPLY = MAX_SUPPLY / 3; // 7,000,000,000 $XBUX
+
+    // KMV &amp; Motherlode Constants
+    uint256 public constant K = 8;
+    uint256 public constant MOTHERLODE_TARGET = type(uint256).max &gt;&gt; 44; // Canonical Mainnet (1 in 17.6T)
+
+    // Hydrological Reservoir &amp; Dual-Pond Drip
+    uint256 public hydrologicalReservoir;
+    uint256 private constant DRIP_BPS = 2;              // 0.02% per round
+    uint256 private constant DUAL_POND_VAULT_BPS = 2_000; // 20% to Motherlode Vault, 80% Routine
+
+    // Emission-Budget Era Clock &amp; Multi-Winner Motherlode State
+    uint256 public activeEra;
+    uint256 public eraRemainingBudget;
+    uint256 public emaWeight;
+    uint256 public motherlodePool;
+    mapping(uint256 =&gt; mapping(address =&gt; uint8))   public roundMotherlodeMask;
+    mapping(uint256 =&gt; mapping(address =&gt; uint256)) public motherlodeHits;
+    mapping(uint256 =&gt; uint256) public totalRoundMotherlodeHits;
+
+    // Stadium Marquee &amp; On-Deck Circle
+    uint256 public highestSponsorshipRecord;
+    string  public marqueeSponsorName;
+    bool    public marqueeMotherlodeShield;
+    uint256 public nextSponsorshipRecord;
+    string  public nextMarqueeSponsorName;
+
+    function computeThrottleBps(uint256 w) public view returns (uint256) {
+        return SqrtEmaThrottle.computeThrottleBps(w, targetWeight);
+    }
+
+    function computeEffectiveWeight(uint256 rawWeight) public view returns (uint256) {
+        return SqrtEmaThrottle.computeEffectiveWeight(rawWeight, emaWeight, weightFloor, rampCapEnabled);
+    }
+
+    /**
+     * @notice Submit K=8 lowest verified Equi-X digests for round `r`.
+     *         Tracks every Golden Nonce hit in Top-8 for proportional multi-winner Motherlode splits.
+     */
+    function _submitWork(
+        uint256 r,
+        address recipient,
+        uint256[K] calldata nonces,
+        bytes[K] calldata solutions
+    ) internal {
+        bytes32 c = challenge(r, recipient);
+        uint256 prevDigest = 0;
+        uint256 dK;
+        uint8 mlMask = 0;
+        uint256 hitsInTx = 0;
+
+        for (uint256 i = 0; i &lt; K; ++i) {
+            uint256 d = uint256(verifier.verify(c, nonces[i], solutions[i]));
+            if (d &lt;= prevDigest) revert InvalidDigestOrder();
+            prevDigest = d;
+            dK = d;
+
+            if (d &lt;= MOTHERLODE_TARGET) {
+                mlMask |= uint8(1 &lt;&lt; i);
+                ++hitsInTx;
+                if (!hasMotherlode[r][recipient]) {
+                    hasMotherlode[r][recipient] = true;
+                    roundMotherlodeWinners[r].push(recipient);
+                    emit MotherlodeFound(r, recipient, d);
+                }
+            }
+        }
+        if (hitsInTx &gt; 0) {
+            roundMotherlodeMask[r][recipient] = mlMask;
+            motherlodeHits[r][recipient] += hitsInTx;
+            totalRoundMotherlodeHits[r] += hitsInTx;
+        }
+        if (dK &gt; maxDigest || dK &lt; MIN_DIGEST) revert DigestOutOfBounds();
+
+        uint256 w = (type(uint256).max / dK) * (K - 1);
+        weightOf[r][recipient] = w;
+        totalRoundWeight[r] += w;
+        emit WorkSubmitted(r, recipient, w);
+    }
+
+    /**
+     * @notice Round settlement applies SQRT+EMA throttle (90% Routine / 10% Motherlode Siphon)
+     *         and snapshots multi-hit Motherlode payouts (90% to winners, 10% recycled to reservoir).
+     */
+    function _snapshotMotherlode(uint256 r) internal {
+        uint256 pot = motherlodePool;
+        roundMotherlodePot[r] = pot;
+        motherlodePool = 0;
+
+        uint256 numHits = totalRoundMotherlodeHits[r] &gt; 0 ? totalRoundMotherlodeHits[r] : roundMotherlodeWinners[r].length;
+        uint256 totalWinnerPool = (pot * 90) / 100;
+        uint256 payoutPerWinner = totalWinnerPool / numHits;
+        uint256 recycled = pot - (payoutPerWinner * numHits);
+
+        unmintedRecycledPool += recycled;
+        hydrologicalReservoir += recycled;
+        roundMotherlodePayoutPerWinner[r] = payoutPerWinner;
+        emit MotherlodeSettled(r, pot, roundMotherlodeWinners[r].length, payoutPerWinner, recycled, marqueeSponsorName);
+    }
+
+    /**
+     * @notice Permissionless sponsorship: burns $XBUX into reservoir and updates Marquee naming rights.
+     */
+    function sponsorReservoir(uint256 amount, string calldata sponsorName, string calldata memo) external nonReentrant {
+        if (amount &lt; MIN_SPONSORSHIP) revert BadInput();
+        _burn(msg.sender, amount);
+        hydrologicalReservoir += amount;
+        // On-Deck Staging &amp; 1-Motherlode Immunity Shield Management...
+        emit PoolSponsored(msg.sender, amount, sponsorName, memo);
+    }
+}</pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 5: FREQUENTLY ASKED QUESTIONS (FAQ) & ARCHITECTURE -->
+        <section id="paneFaq" class="hidden space-y-4 font-mono text-xs">
+            <div class="bg-cosmic-800 border border-cosmic-700 rounded-2xl p-6 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-cosmic-700 gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                            <span>📚 Frequently Asked Questions (FAQ) &amp; Architecture Reference</span>
+                        </h3>
+                        <p class="text-gray-400 text-xs mt-0.5">Key mechanics of Equi-X proof-of-work, KMV consensus, Gas Tank session keys, and wallet compatibility on Base L2.</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[11px] font-mono font-bold self-start sm:self-auto">
+                        Base L2 Consensus
+                    </span>
+                </div>
+
+                <div class="space-y-2.5 text-[11px] font-mono leading-relaxed">
+                    <!-- Q1 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>1. What is Space Bucks ($XBUX) and how does browser mining work?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            Space Bucks ($XBUX) is a 100% fair-launch digital commodity on Base L2 with a strict 21 Billion hard cap, zero pre-mine, and zero VC allocations. Mining runs entirely inside your browser tab using WebAssembly (<code class="text-amber-200">equix_core.wasm</code>) executing Equi-X proof-of-work algorithms on your CPU. Hashes are <b class="text-white">never</b> continuously streamed to the blockchain—instead, your machine only submits 8 compact cryptographic solutions per round (in Solo Mode) or sends lightweight shares over a WebSocket (in Pool Mode). The Base L2 contract verifies these solutions on-chain using the native BLAKE2F precompile (<code class="text-neon-cyan">0x09</code>) for ultra-low gas cost.
+                        </p>
+                    </details>
+
+                    <!-- Q2 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>2. Do I need specialized ASIC or GPU rigs to compete?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            No. Space Bucks is intentionally engineered to be <b class="text-neon-green">CPU-optimized and memory-hard</b>. Equi-X utilizes Wagner's generalized birthday problem over a fast, cache-bound memory graph. Because the algorithm is memory-latency bound rather than raw compute bound, the traditional 10,000x efficiency advantage of ASICs and high-end GPUs is collapsed—allowing everyday laptops, desktops, and mobile phones to mine effectively alongside dedicated hardware. Furthermore, the protocol's permanent continuous asymmetric EMA throttle (<code class="text-neon-cyan">2 * emaWeight</code> cap over a rolling ~30-day time constant) protects miners at all times by dampening sudden rented hash floods or flash ASIC attacks whenever hashrate spikes faster than the organic network baseline.
+                        </p>
+                    </details>
+
+                    <!-- Q3 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>3. What is the difference between Solo Mining and Pool Mining (Syndicate / Hunter)?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <div class="text-gray-300 mt-2.5 text-[11px] leading-relaxed space-y-1.5">
+                            <div><b class="text-amber-300">Solo Mining (The Roastery):</b> You mine independently. Your browser must buffer exactly <b class="text-white">8 qualifying proofs (KMV k=8)</b> within a single round. At round rollover, your 8 proofs are submitted directly on-chain to the smart contract via your Session Gas Tank or wallet. You earn 100% of your round weight share.</div>
+                            <div><b class="text-neon-cyan">Pool Mining (Syndicate &amp; Hunter Modes):</b> Ideal for phones, low-power devices, or intermittent mining. You do <b class="text-white">not</b> need to find all 8 proofs. Your shares stream over a WebSocket to an open-source coordinator pool, which aggregates hashrate and submits to an on-chain vault (<code class="text-amber-200">XBUXPoolVaultV2</code>). Rewards distribute via PPLNS with <b class="text-neon-green">$0 gas required to mine</b>.</div>
+                        </div>
+                    </details>
+
+                    <!-- Q4 (EOA vs Smart Wallet / Popups) -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>4. Why do EOA wallets prevent MetaMask popups, and why do Smart Accounts prompt for signatures?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <div class="text-gray-300 mt-2.5 text-[11px] leading-relaxed space-y-2">
+                            <p>
+                                To enable 100% unattended, zero-popup background mining, Space Bucks uses an ephemeral <b class="text-white">Session Gas Tank</b> key stored locally in your browser. However, on-chain smart contract security rules treat wallet types differently:
+                            </p>
+                            <div class="p-2.5 rounded bg-cosmic-950/80 border border-cosmic-800 space-y-1">
+                                <div class="text-neon-green font-bold">Standard EOA Wallets (Plain MetaMask, Rabby, Coinbase Extension):</div>
+                                <p class="text-gray-400 text-[10px]">
+                                    Standard Externally Owned Accounts have no contract code (<code class="text-gray-300">code.length == 0</code>). The smart contract permits the Gas Tank EOA to call <code class="text-amber-200">submitWork(round, recipient, ...)</code> on your behalf. All proof submissions happen <b class="text-white">silently in the background with zero popups</b>!
+                                </p>
+                            </div>
+                            <div class="p-2.5 rounded bg-cosmic-950/80 border border-cosmic-800 space-y-1">
+                                <div class="text-amber-300 font-bold">Smart Accounts &amp; Contract Wallets (Base Smart Wallet, Safe, ERC-4337):</div>
+                                <p class="text-gray-400 text-[10px]">
+                                    If your connected address has deployed contract code, the Space Bucks smart contract strictly enforces <code class="text-amber-200">require(msg.sender == recipient)</code> to prevent unauthorized relay or reentrancy. Because the Gas Tank is a separate session key, it cannot submit on behalf of a contract wallet without reverting. Therefore, the app must prompt your wallet directly for authorization, or you can switch to <b class="text-neon-green">Syndicate Pool Mode</b> for $0-gas zero-popup mining.
+                                </p>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- Q5 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>5. What is the Session Gas Tank, and is it safe / non-custodial?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            The Gas Tank is an <b class="text-white">ephemeral browser-local session key</b> created solely to sign routine transactions (<code class="text-amber-200">submitWork</code>, <code class="text-amber-200">pokeSeed</code>) in the background without user interruption. It is 100% non-custodial: the private key lives only in your browser's local memory (<code class="text-gray-300">localStorage</code>). Crucially, all $XBUX mining rewards and round weights mint <b class="text-neon-green">directly to your primary connected wallet address</b>, never to the Gas Tank. Treat the Gas Tank like petty cash (deposit ~$0.20–$1.00 of testnet/L2 ETH), and you can sweep any remaining balance back to your wallet at any time.
+                        </p>
+                    </details>
+
+                    <!-- Q6 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>6. Why does the Proof Buffer only hold 8 proofs (KMV k=8)?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            Space Bucks uses the <b class="text-white">k-Minimum-Values (KMV)</b> order-statistics consensus algorithm (<code class="text-amber-200">k = 8</code>). In statistical mathematics, the 8 smallest strictly ascending digest values produced by your machine provide an unbiased, mathematically rigorous estimate of your total hashrate: <code class="text-neon-cyan">w = (type(uint256).max / dK) * 7</code>. Instead of spamming the blockchain with thousands of hashes, your browser keeps only its top 8 best proofs, proving an entire round's work in a single constant <code class="text-amber-200">O(1)</code> gas transaction.
+                        </p>
+                    </details>
+
+                    <!-- Q7 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>7. What is the Transit Grace Period, and what happens at the end of a round?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            When a round timer reaches <code class="text-amber-300">00:00</code>, the active round concludes and the <b class="text-white">Transit Grace Period</b> opens. During this grace window, the next round has already started mining, while the network provides a safe settlement buffer for round proofs to be broadcast and confirmed without competing with L2 block congestion. Once the transit grace window closes, round weights are permanently finalized and reward claims open.
+                        </p>
+                    </details>
+
+                    <!-- Q8 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>8. What is the Motherlode Vault, and how is it won?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            The Motherlode is an autonomous jackpot vault funded by <b class="text-neon-green">10% of every round's emissions</b> plus 20% of Hydrological Reservoir patron sponsorships. If any miner discovers an ultra-rare solution where the digest satisfies <code class="text-amber-200">d &lt;= MOTHERLODE_TARGET</code>, the Motherlode triggers on-chain! <b class="text-white">90% of the entire accumulated vault</b> is paid out immediately to the winning solver(s), while the remaining 10% is recycled back into the unminted protocol reserve. In Syndicate Pool mode, the finder receives a guaranteed 20% bounty with 80% shared across the pool; in Hunter Pool mode, the finder keeps 100%.
+                        </p>
+                    </details>
+
+                    <!-- Q9 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>9. Why did my buffer say "Expired Before Transit Submit"?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <div class="text-gray-300 mt-2.5 text-[11px] leading-relaxed space-y-1">
+                            <p>This occurs in Solo Mode when 8 buffered proofs were not confirmed on-chain before the Transit Grace window closed. Common causes include:</p>
+                            <ul class="list-disc list-inside text-gray-400 text-[10px] space-y-0.5">
+                                <li><b class="text-gray-300">Background Tab Throttling:</b> The browser was minimized and delayed background execution until after grace ended.</li>
+                                <li><b class="text-gray-300">Unanswered Wallet Popup:</b> A Smart Account or empty Gas Tank required a manual MetaMask signature that was not confirmed in time.</li>
+                                <li><b class="text-gray-300">Empty Gas Tank:</b> Gas Tank balance fell below 0.000015 ETH, blocking auto-dispatch.</li>
+                            </ul>
+                            <p class="text-[10px] text-amber-300 mt-1">💡 Solution: Use a standard EOA wallet with ~0.001 ETH in the Gas Tank, or switch to Syndicate Pool Mode ($0 gas, no transit deadlines).</p>
+                        </div>
+                    </details>
+
+                    <!-- Q10 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>10. How and when do I claim/mint my earned $XBUX tokens?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            Rewards become claimable as soon as a round's Transit Grace window closes and <code class="text-neon-cyan">closedRounds()</code> advances on-chain. <b class="text-neon-green">Your rewards never expire</b>—they remain safely recorded in the smart contract until you choose to mint them. In the Proof Buffer or Wallets tab, click <b class="text-white">"⚡ Mint Rewards to Wallet"</b> to claim multiple closed rounds in a single batched transaction (<code class="text-amber-200">claimBatch</code>), drastically saving L2 network gas.
+                        </p>
+                    </details>
+
+                    <!-- Q11 -->
+                    <details class="bg-cosmic-900 p-3.5 rounded-xl border border-cosmic-700 group">
+                        <summary class="font-bold text-amber-300 cursor-pointer flex items-center justify-between text-xs">
+                            <span>11. How do tax records and on-chain claim timestamps work?</span>
+                            <span class="text-gray-500 text-[10px] group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <p class="text-gray-300 mt-2.5 text-[11px] leading-relaxed">
+                            SpaceBux is a decentralized, non-custodial protocol with no broker-dealer relationship and does <b class="text-white">not</b> issue 1099 or tax forms. In many jurisdictions (including US IRS rules), mined tokens may be treated as ordinary income at fair market value upon on-chain receipt (when claimed). Miners are encouraged to track their own claim timestamps, token amounts, and BaseScan transaction hashes from the <b class="text-neon-cyan">Account Ledger</b> for personal recordkeeping <span class="text-gray-500">(informational only, not tax advice)</span>.
+                        </p>
+                    </details>
+                </div>
+            </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Unified Web3 Wallet & Onboarding Modal -->
+    <div id="walletModal" onclick="if(event.target === this) closeWalletModal()" class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm hidden overflow-y-auto">
+        <div class="relative w-full max-w-md my-auto max-h-[90dvh] sm:max-h-[88vh] flex flex-col bg-cosmic-800 border-2 border-cosmic-600 rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 animate-fade-in text-gray-200 overflow-y-auto">
+            <!-- Modal Header (Sticky) -->
+            <div class="flex items-center justify-between pb-2.5 border-b border-cosmic-700 sticky top-0 bg-cosmic-800 z-10 -mt-1 pt-1">
+                <div class="flex items-center space-x-2.5">
+                    <span class="text-xl">💳</span>
+                    <div>
+                        <h3 class="text-sm font-bold text-white font-mono uppercase tracking-wide">Web3 Wallet Controller</h3>
+                        <p id="lblModalNetworkSubtitle" class="text-[11px] text-gray-400">Base Sepolia L2 & Decentralized Identity</p>
+                    </div>
+                </div>
+                <button onclick="closeWalletModal()" class="text-gray-300 hover:text-white text-sm font-mono px-2 py-0.5 rounded bg-cosmic-700 hover:bg-cosmic-600 border border-cosmic-600 transition flex items-center space-x-1 cursor-pointer" title="Close Modal">
+                    <span>✕</span>
+                    <span class="text-[10px] uppercase font-bold">Close</span>
+                </button>
+            </div>
+
+            <!-- Dynamic Wrong Network Alert Banner -->
+            <div id="modalWrongNetworkBanner" class="hidden p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/60 text-amber-300 text-xs font-mono flex items-center justify-between gap-2 animate-pulse">
+                <span class="flex items-center space-x-1.5 min-w-0">
+                    <span class="text-sm flex-shrink-0">⚠️</span>
+                    <span id="modalWrongNetworkText" class="truncate font-bold">Wrong Network: Switch to Base Sepolia</span>
+                </span>
+                <button onclick="switchOrAddNetwork()" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-black font-bold text-[10px] whitespace-nowrap flex-shrink-0 cursor-pointer shadow">
+                    Switch Network ↗
+                </button>
+            </div>
+
+            <!-- Connection Status Card -->
+            <div class="p-3.5 bg-cosmic-900 rounded-xl border border-cosmic-700 space-y-2.5 font-mono text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-400">Active Mode:</span>
+                    <span id="modalModeBadge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-cosmic-800 text-gray-400 border border-cosmic-600">
+                        🔌 Not Connected
+                    </span>
+                </div>
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between text-[11px] text-gray-400">
+                        <span>Connected Address:</span>
+                        <div class="flex items-center space-x-2.5">
+                            <button id="modalBtnSwitchAccount" type="button" onclick="switchWalletAccount()" class="hidden text-neon-cyan hover:text-cyan-300 hover:underline text-[10px] font-mono font-bold cursor-pointer">
+                                🔄 Switch Account
+                            </button>
+                            <button onclick="disconnectWallet(true)" class="text-red-400 hover:text-red-300 hover:underline text-[10px] font-mono font-bold cursor-pointer">
+                                🔌 Disconnect / Switch
+                            </button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between bg-cosmic-950 p-2 rounded border border-cosmic-800 text-amber-300 text-[11px] break-all">
+                        <span id="modalWalletAddress">Not Connected</span>
+                        <button onclick="copyWalletModalAddress()" class="ml-2 text-gray-400 hover:text-white px-2 py-0.5 bg-cosmic-800 rounded text-[10px] flex-shrink-0 cursor-pointer">Copy</button>
+                    </div>
+                    <p id="modalSwitchAccountHint" class="hidden text-[10px] text-blue-300/90 leading-snug bg-blue-950/40 border border-blue-500/30 rounded px-2 py-1">
+                        💡 In Coinbase Wallet Mobile: if the same wallet auto-connects, tap Coinbase's wallet pill at the top of your app screen to switch between Passkey Smart Wallet and your standard wallets.
+                    </p>
+                </div>
+                <div class="pt-1 text-[11px]">
+                    <div class="p-2.5 bg-cosmic-950 rounded-lg border border-cosmic-800 flex items-center justify-between">
+                        <span class="text-gray-400 font-bold uppercase tracking-wider text-[10px]">$XBUX Balance</span>
+                        <span id="modalXbuxBalance" class="text-white font-bold text-sm">0.00 $XBUX</span>
+                    </div>
+                </div>
+                <!-- Low Gas Warning & Zero-Gas Routing (Replaces Testnet Faucets for Mainnet) -->
+                <div id="modalLowGasWarning" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-[11px] text-amber-300 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold flex items-center space-x-1">
+                            <span>⚠️ Low Base ETH for Solo Gas</span>
+                        </span>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold">Pool = $0 Gas</span>
+                    </div>
+                    <p class="text-[10px] text-gray-300 leading-relaxed font-mono">
+                        Solo mining requires micro-gas on Base L2 (&lt; $0.005 ETH). To mine with $0.00 ETH, switch to Pool Mining, or bridge Base ETH:
+                    </p>
+                    <div class="grid grid-cols-2 gap-2 pt-1 font-mono">
+                        <button type="button" onclick="setMiningStrategy('syndicate'); closeWalletModal();" class="px-2 py-1.5 rounded bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-center font-bold text-white text-[10px] transition cursor-pointer">
+                            🤝 Switch to Pool
+                        </button>
+                        <a href="https://bridge.base.org/deposit" target="_blank" rel="noopener noreferrer" class="px-2 py-1.5 rounded bg-cosmic-800 hover:bg-cosmic-700 border border-cosmic-600 text-center font-bold text-amber-300 hover:text-white text-[10px] transition flex items-center justify-center space-x-1">
+                            <span>Bridge ETH ↗</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Primary Web3 Actions -->
+            <div class="space-y-2.5">
+                <!-- Discovered EIP-6963 Wallets Container (MetaMask, Coinbase Extension, Rabby, Phantom, Brave) -->
+                <div id="eip6963Section" class="hidden space-y-2">
+                    <div class="flex items-center justify-between text-[11px] font-mono text-gray-400 px-0.5">
+                        <span class="flex items-center space-x-1">
+                            <span>🔌</span>
+                            <span class="uppercase tracking-wider font-bold text-gray-300">Detected Browser Wallets (EIP-6963)</span>
+                        </span>
+                        <span class="text-[9px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-500/30">Auto-Discovered</span>
+                    </div>
+                    <div id="eip6963ProviderContainer" class="space-y-2"></div>
+                </div>
+
+                <!-- Featured Zero-Gas Option: Base Smart Wallet (Passkey / Face ID / Zero Gas) -->
+                <button id="modalBtnConnectSmart" onclick="connectCoinbaseSmartWallet()" class="w-full py-2.5 bg-gradient-to-r from-indigo-700 via-purple-700 to-pink-700 hover:from-indigo-600 hover:to-purple-600 text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-purple-500/25 active:scale-95 border border-purple-400/30 cursor-pointer">
+                    <span class="text-sm">⚡</span>
+                    <span>USE Base Smart Wallet</span>
+                    <span class="ml-1 px-1.5 py-0.5 text-[9px] bg-amber-400/20 text-amber-300 rounded border border-amber-400/40 uppercase tracking-wider font-bold">⚡ Recommended for Pool</span>
+                </button>
+                <a id="modalBtnSeeSmart" href="https://keys.coinbase.com" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 bg-purple-950/60 hover:bg-purple-900/60 border border-purple-500/50 hover:border-purple-400 text-purple-200 hover:text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center text-center space-x-2 shadow-sm active:scale-95 cursor-pointer">
+                    <span class="text-sm">🔑</span>
+                    <span>SEE Base Smart Wallet</span>
+                    <span class="ml-1 px-1.5 py-0.5 text-[9px] bg-purple-500/20 text-purple-300 rounded border border-purple-400/40 font-normal">keys.coinbase.com ↗</span>
+                </a>
+                <div class="text-[10px] text-center font-mono text-purple-300/80 -mt-1 pb-1 leading-snug">
+                    Non-custodial Base Smart Wallet managed via <a href="https://keys.coinbase.com" target="_blank" rel="noopener noreferrer" class="underline text-purple-200 hover:text-white">keys.coinbase.com</a> (Apple iCloud / Google Passkey). 100% free gas sponsored by Base Paymaster.*<br>
+                    <span class="text-amber-300 font-semibold">⚡ Best for Pool Mining: Stream shares with 0 popups &amp; batch claim rewards for free.</span><br>
+                    <span class="text-gray-400">💡 Separate from the native Coinbase Wallet mobile app / seed extension.</span><br>
+                    <span class="text-gray-500 text-[9px] italic">* Free claims are sponsored while promotional Paymaster credits last. Standard Base L2 gas (&lt; $0.001 in ETH) applies if exhausted.</span>
+                </div>
+
+                <!-- Legacy / Direct Fallback Options (Shown if no EIP-6963 extensions are detected or for mobile) -->
+                <div id="modalLegacyWallets" class="space-y-2 pt-1 border-t border-cosmic-700/60">
+                    <div class="text-[10px] font-mono text-gray-400 uppercase tracking-wider px-0.5">
+                        Standard Wallet Extensions &amp; Mobile Apps:
+                    </div>
+                    <!-- Option 1: MetaMask -->
+                    <button id="modalBtnConnect" onclick="connectWalletFromModal('metamask')" class="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-black font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/20 active:scale-95">
+                        <span class="text-sm">🦊</span>
+                        <span>Connect MetaMask</span>
+                    </button>
+
+                    <!-- Option 2: Coinbase Wallet App or Extension -->
+                    <button id="modalBtnConnectCoinbase" onclick="connectWalletFromModal('coinbase')" class="w-full py-2.5 bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 hover:from-blue-600 hover:to-indigo-500 text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/20 active:scale-95 border border-blue-400/30">
+                        <span class="text-sm">🛡️</span>
+                        <span>Connect Coinbase Wallet App / Extension</span>
+                    </button>
+
+                    <!-- Option 3: Rabby Wallet -->
+                    <button id="modalBtnConnectRabby" onclick="connectWalletFromModal('rabby')" class="w-full py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-indigo-600/20 active:scale-95 border border-indigo-400/30">
+                        <span class="text-sm">🐰</span>
+                        <span>Connect Rabby Wallet</span>
+                    </button>
+                </div>
+
+                <!-- In-Modal Feedback Banner (Shown when no injected wallet / extension is detected) -->
+                <div id="modalWalletNotice" class="hidden p-3 rounded-xl bg-amber-500/15 border border-amber-500/50 text-[11px] font-mono text-gray-200 space-y-2 transition-all">
+                    <div class="flex items-start justify-between gap-2">
+                        <span id="modalWalletNoticeTitle" class="font-bold text-amber-300 flex items-center space-x-1.5">
+                            <span>⚠️</span>
+                            <span>No Browser Wallet Extension Detected</span>
+                        </span>
+                        <button onclick="hideModalWalletNotice()" class="text-gray-400 hover:text-white text-[10px] px-1">✕</button>
+                    </div>
+                    <p id="modalWalletNoticeBody" class="text-[10px] text-gray-300 leading-relaxed">
+                        Mobile &amp; tablet browsers (like Android Chrome) don't run desktop extensions like MetaMask. Choose one of these options:
+                    </p>
+                    <div class="space-y-1.5 pt-0.5 text-[10px]">
+                        <div class="p-2 rounded-lg bg-blue-950/60 border border-blue-500/40 flex items-center justify-between gap-2">
+                            <span class="text-blue-200">🛡️ <b>No app installed?</b> Use <b>Base Smart Wallet</b> (Passkey) right in Chrome.</span>
+                            <button onclick="connectCoinbaseSmartWallet()" class="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold whitespace-nowrap flex-shrink-0">Use Passkey</button>
+                        </div>
+                        <div class="p-2 rounded-lg bg-cosmic-950/80 border border-cosmic-700 flex items-center justify-between gap-2">
+                            <span class="text-gray-300">🦊 <b>Want MetaMask?</b> Open in the MetaMask app or install it:</span>
+                            <div class="flex items-center space-x-1 flex-shrink-0">
+                                <button onclick="openMobileWallet('metamask')" class="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold whitespace-nowrap">Open App</button>
+                                <a href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded bg-cosmic-800 hover:bg-cosmic-700 border border-cosmic-600 text-gray-300 whitespace-nowrap">Install ↗</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-1">
+                    <button id="btnModalAddToken" onclick="addTokenToWallet()" class="w-full py-2 px-3 bg-cosmic-700 hover:bg-cosmic-600 border border-cosmic-600 text-amber-300 font-mono text-[11px] font-semibold rounded-lg transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                        <span>💎 Add $XBUX Ticker to Wallet</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobile App Deep-Links (Mobile/Tablet Only) -->
+            <div id="modalMobileDeepLinks" class="hidden pt-2 border-t border-cosmic-700/60 space-y-1.5 transition-all">
+                <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider block">Mobile In-App Browser Direct Open:</span>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openMobileWallet('metamask')" class="py-1.5 px-2 bg-cosmic-900 hover:bg-cosmic-700 border border-cosmic-700 text-gray-300 font-mono text-[10px] rounded transition flex items-center justify-center space-x-1 cursor-pointer">
+                        <span>🦊 MetaMask Mobile</span>
+                    </button>
+                    <button onclick="openMobileWallet('coinbase')" class="py-1.5 px-2 bg-cosmic-900 hover:bg-cosmic-700 border border-cosmic-700 text-gray-300 font-mono text-[10px] rounded transition flex items-center justify-center space-x-1 cursor-pointer">
+                        <span>🛡️ Coinbase Wallet</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modal Footer / Disconnect -->
+            <div class="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <div class="flex items-center space-x-3">
+                    <a id="modalLinkBaseScan" href="https://sepolia.basescan.org" target="_blank" rel="noopener noreferrer" class="text-gray-400 hover:text-amber-300 underline text-[11px]">
+                        View on BaseScan ↗
+                    </a>
+                    <a id="modalLinkKeysPortal" href="https://keys.coinbase.com" target="_blank" rel="noopener noreferrer" class="hidden text-purple-300 hover:text-purple-200 underline text-[11px]" title="Manage Passkey, Recovery Email & Cross-Device Owners">
+                        Passkey Portal (keys.coinbase.com) ↗
+                    </a>
+                </div>
+                <button id="modalBtnDisconnect" onclick="disconnectWallet()" class="text-red-400 hover:text-red-300 hover:underline text-[11px]">
+                    🔌 Disconnect Wallet
+                </button>
+            </div>
+
+            <!-- Modal Bottom Close Action -->
+            <div class="pt-2 border-t border-cosmic-700/60">
+                <button onclick="closeWalletModal()" class="w-full py-2.5 bg-gradient-to-r from-cosmic-700 to-cosmic-600 hover:from-cosmic-600 hover:to-cosmic-500 border border-cosmic-500 rounded-xl text-white font-mono font-bold text-xs transition flex items-center justify-center space-x-2 cursor-pointer shadow-lg active:scale-98">
+                    <span>✓ DONE / CLOSE MODAL</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dedicated Paymaster Gas Exhaustion / Solo Gas Tank Feasibility Modal -->
+    <div id="gasExhaustionModal" onclick="if(event.target === this) closeGasExhaustionModal()" class="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md hidden overflow-y-auto">
+        <div class="relative w-full max-w-md my-auto max-h-[90dvh] flex flex-col overflow-y-auto bg-cosmic-800 border-2 border-amber-500/60 rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4 animate-fade-in text-gray-200">
+            <!-- Modal Header (Sticky) -->
+            <div class="flex items-center justify-between pb-2.5 border-b border-cosmic-700 sticky top-0 bg-cosmic-800 z-10 -mt-1 pt-1">
+                <div class="flex items-center space-x-2.5">
+                    <span id="gasExhaustionIcon" class="text-2xl">⚡</span>
+                    <div>
+                        <h3 id="gasExhaustionTitle" class="text-sm font-bold text-amber-300 font-mono uppercase tracking-wide">Gas Sponsorship Limit Reached</h3>
+                        <p id="gasExhaustionSubtitle" class="text-[11px] text-gray-400">Promotional Paymaster Pool Exhausted</p>
+                    </div>
+                </div>
+                <button onclick="closeGasExhaustionModal()" class="text-gray-300 hover:text-white text-sm font-mono px-2 py-0.5 rounded bg-cosmic-700 hover:bg-cosmic-600 border border-cosmic-600 transition flex items-center space-x-1 cursor-pointer">
+                    <span>✕</span>
+                </button>
+            </div>
+
+            <!-- Explanation Banner -->
+            <div class="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-mono text-gray-200 space-y-1.5 leading-relaxed">
+                <p id="gasExhaustionReason" class="font-semibold text-amber-200">Free CDP gas sponsorship is currently unavailable for this transaction.</p>
+                <p class="text-[11px] text-gray-300">SpaceBux has $0.00 protocol fees. Solo Mode requires ETH in your Session Gas Tank (or connected wallet) for Base L2 gas (&lt; $0.001).</p>
+            </div>
+
+            <!-- Action 1: Instant Local Gas Tank -->
+            <div id="gasExhaustionOption1Card" class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700 space-y-2 font-mono text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-white flex items-center space-x-1.5">
+                        <span>⛽</span>
+                        <span>Option 1: Fund Local Gas Tank</span>
+                    </span>
+                    <span class="text-[10px] text-neon-green font-bold px-1.5 py-0.5 bg-emerald-500/10 rounded border border-emerald-500/30">Recommended</span>
+                </div>
+                <p class="text-[10px] text-gray-400">
+                    Deposit ~0.0002 ETH into your local browser session wallet for seamless, zero-popup background mining submissions.
+                </p>
+                <div class="flex items-center space-x-2 pt-1">
+                    <button onclick="closeGasExhaustionModal(); depositFeeBuffer('0.0002');" class="flex-1 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold text-xs rounded-lg transition flex items-center justify-center space-x-1.5 shadow active:scale-95 cursor-pointer">
+                        <span>⚡ Deposit 0.0002 ETH</span>
+                    </button>
+                    <button onclick="closeGasExhaustionModal(); showGasTankSweepModal();" class="px-3 py-2 bg-cosmic-700 hover:bg-cosmic-600 border border-cosmic-600 text-gray-300 text-xs rounded-lg transition cursor-pointer">
+                        Details
+                    </button>
+                </div>
+            </div>
+
+            <!-- Action 2: Zero-Gas Pool Mining (100% Free) -->
+            <div class="p-3 bg-cosmic-900 rounded-xl border border-cosmic-700 space-y-2 font-mono text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-white flex items-center space-x-1.5">
+                        <span>🤝</span>
+                        <span>Option 2: Zero-Gas Pool Mining</span>
+                    </span>
+                    <span class="text-[10px] text-cyan-400 font-bold px-1.5 py-0.5 bg-cyan-500/10 rounded border border-cyan-500/30">100% Free</span>
+                </div>
+                <p class="text-[10px] text-gray-400">Mine with $0.00 ETH. In Pool Mode, coordinator relayers batch solutions and sponsor all on-chain gas.</p>
+                <div class="pt-0.5">
+                    <button onclick="closeGasExhaustionModal(); setMiningStrategy('syndicate');" class="w-full py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs rounded-lg transition flex items-center justify-center space-x-1.5 shadow active:scale-95 cursor-pointer">
+                        <span>🤝 Switch to Syndicate Pool</span>
+                    </button>
+                </div>
+                <div class="pt-1 flex items-center justify-between text-[10px] text-gray-400 bg-cosmic-950 p-2 rounded border border-cosmic-800">
+                    <span class="truncate">Your Address: <span id="gasExhaustionAddress" class="text-amber-300 font-mono">0x...</span></span>
+                    <button onclick="copyGasExhaustionAddress()" class="ml-2 px-2 py-0.5 bg-cosmic-800 hover:bg-cosmic-700 text-white rounded text-[10px] flex-shrink-0 cursor-pointer">Copy</button>
+                </div>
+                <div id="gasExhaustionKeysLink" class="hidden pt-1 flex items-center justify-between text-[10px] text-purple-300 bg-purple-950/30 p-2 rounded border border-purple-500/30">
+                    <span>Manage Passkey / Add Recovery Device:</span>
+                    <a href="https://keys.coinbase.com" target="_blank" rel="noopener noreferrer" class="underline font-bold hover:text-white flex-shrink-0">keys.coinbase.com ↗</a>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="pt-2 border-t border-cosmic-700/60 space-y-2">
+                <button id="btnGasModalContinueSolo" onclick="resolveGasExhaustionContinue()" class="hidden w-full py-2 bg-cosmic-900 hover:bg-cosmic-700 border border-amber-500/50 rounded-xl text-amber-300 font-mono font-bold text-xs transition cursor-pointer">
+                    ⚡ Brew Solo Anyway (Manual 30s Submit)
+                </button>
+                <button onclick="closeGasExhaustionModal()" class="w-full py-2 bg-cosmic-700 hover:bg-cosmic-600 border border-cosmic-600 rounded-xl text-gray-300 font-mono font-bold text-xs transition cursor-pointer">
+                    Dismiss / Pause Solo Mining
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom 3rd-Party Pool Host Modal -->
+    <div id="customPoolModal" onclick="if(event.target === this) closeCustomPoolModal()" class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm hidden overflow-y-auto">
+        <div class="bg-cosmic-900 border border-cyan-500/50 rounded-2xl w-full max-w-md my-auto p-4 sm:p-5 space-y-4 shadow-2xl relative text-left">
+            <div class="flex items-center justify-between pb-3 border-b border-cosmic-700">
+                <div class="flex items-center space-x-2">
+                    <span class="text-lg">⚙️</span>
+                    <div>
+                        <h3 class="text-sm font-bold text-white font-mono">Custom Pool Relay Host</h3>
+                        <p class="text-[10px] text-gray-400 font-mono">Connect to any 3rd-party SpaceBux pool automatically</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeCustomPoolModal()" class="text-gray-400 hover:text-white text-xs font-mono px-2 py-1 rounded bg-cosmic-800 border border-cosmic-700 cursor-pointer">✕</button>
+            </div>
+            <div class="space-y-2 font-mono">
+                <label for="customPoolHostInput" class="block text-[11px] text-gray-300 font-bold">Pool Hostname (e.g. pool.example.org)</label>
+                <input id="customPoolHostInput" type="text" placeholder="Leave blank for default pool" class="w-full px-3 py-2 rounded-lg bg-cosmic-950 border border-cosmic-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
+                <p id="customPoolModalStatus" class="text-[10px] text-gray-400 leading-relaxed">
+                    Saves locally and automatically reconnects your active Pool WebSocket (<code class="text-cyan-300">wss://&lt;host&gt;/ws/...</code>).
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1 font-mono text-xs">
+                <button type="button" onclick="resetCustomPoolHost()" class="py-2 px-3 rounded-xl bg-cosmic-800 hover:bg-cosmic-700 border border-cosmic-600 text-gray-300 font-bold transition cursor-pointer">
+                    Reset Default
+                </button>
+                <button type="button" onclick="saveCustomPoolHost()" class="py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold transition cursor-pointer">
+                    Save &amp; Reconnect
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- REC-10: EIP-712 Zero-ETH Permit Claim Modal -->
+    <div id="permitClaimModal" onclick="if(event.target === this) closePermitClaimModal()" class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm hidden overflow-y-auto">
+        <div class="bg-cosmic-900 border border-amber-500/50 rounded-2xl w-full max-w-md my-auto max-h-[90dvh] flex flex-col overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl relative text-left">
+            <!-- Header (Sticky) -->
+            <div class="flex items-center justify-between pb-3 border-b border-cosmic-700 sticky top-0 bg-cosmic-900 z-10 -mt-1 pt-1">
+                <div class="flex items-center space-x-2">
+                    <span class="text-xl">🔏</span>
+                    <div>
+                        <h3 id="modalPermitTitle" class="text-sm font-bold text-white font-mono">EIP-712 Gasless Reward Claim</h3>
+                        <p class="text-[10px] text-gray-400 font-mono">Zero Base ETH required • Signed voucher redemption</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closePermitClaimModal()" class="text-gray-400 hover:text-white text-xs font-mono px-2 py-1 rounded bg-cosmic-800 border border-cosmic-700 cursor-pointer">✕</button>
+            </div>
+
+            <!-- Unclaimed Rounds Quick-Jump Strip -->
+            <div id="modalPermitUnclaimedContainer" class="hidden p-2.5 rounded-xl bg-amber-950/30 border border-amber-500/40 space-y-2 text-xs font-mono">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold text-amber-300">⚡ Unclaimed Settled Rounds (<span id="modalPermitUnclaimedCount">0</span>)</span>
+                    <div class="flex items-center space-x-1.5">
+                        <button id="btnPermitPrevUnclaimed" type="button" onclick="stepUnclaimedPermitRound(-1)" class="px-2 py-0.5 rounded bg-cosmic-800 hover:bg-cosmic-700 text-amber-200 text-[10px] border border-amber-500/30 cursor-pointer disabled:opacity-40" title="Earlier Unclaimed Round">◀ Unclaimed</button>
+                        <button id="btnPermitNextUnclaimed" type="button" onclick="stepUnclaimedPermitRound(1)" class="px-2 py-0.5 rounded bg-cosmic-800 hover:bg-cosmic-700 text-amber-200 text-[10px] border border-amber-500/30 cursor-pointer disabled:opacity-40" title="Newer Unclaimed Round">Unclaimed ▶</button>
+                    </div>
+                </div>
+                <div id="modalPermitUnclaimedPills" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto terminal-scroll"></div>
+            </div>
+
+            <!-- Breakdown Card -->
+            <div class="p-3 rounded-xl bg-cosmic-950/80 border border-cosmic-800 space-y-2 text-xs font-mono">
+                <div class="flex justify-between items-center text-gray-400">
+                    <div class="flex items-center space-x-1.5">
+                        <span>Target Round</span>
+                        <span id="modalPermitPoolLabel" class="px-1.5 py-0.5 rounded bg-cosmic-800 text-[10px] text-amber-300 border border-cosmic-700">Pool</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button id="btnPermitPrevRound" type="button" onclick="stepPermitRound(-1)" class="px-2 py-0.5 rounded bg-cosmic-800 hover:bg-cosmic-700 text-gray-300 text-xs border border-cosmic-700 active:scale-95 cursor-pointer disabled:opacity-40" title="Previous Round">◀</button>
+                        <span id="modalPermitRound" class="text-white font-bold font-mono">#0</span>
+                        <button id="btnPermitNextRound" type="button" onclick="stepPermitRound(1)" class="px-2 py-0.5 rounded bg-cosmic-800 hover:bg-cosmic-700 text-gray-300 text-xs border border-cosmic-700 active:scale-95 cursor-pointer disabled:opacity-40" title="Next Round">▶</button>
+                    </div>
+                </div>
+                <div class="flex justify-between text-gray-400">
+                    <span id="modalPermitGrossLabel">Gross PPLNS Reward</span>
+                    <span id="modalPermitGross" class="text-amber-300 font-bold">0.00 $XBUX</span>
+                </div>
+                <div class="flex justify-between text-gray-400">
+                    <span id="modalPermitFeeLabel">Pool Relayer Fee</span>
+                    <span id="modalPermitFee" class="text-amber-300 font-semibold">0.00 $XBUX (0% Fee)</span>
+                </div>
+                <div class="pt-2 border-t border-cosmic-800 flex justify-between text-sm">
+                    <span class="text-gray-300 font-bold">Net Payout to Wallet</span>
+                    <span id="modalPermitNet" class="text-amber-300 font-bold">0.00 $XBUX</span>
+                </div>
+            </div>
+
+            <!-- Security Proof Details -->
+            <div class="p-2.5 rounded-lg bg-cosmic-800/60 border border-cosmic-700/60 space-y-1 text-[10px] font-mono text-gray-400">
+                <div class="flex justify-between">
+                    <span>Relayer Address:</span>
+                    <span id="modalPermitRelayer" class="text-gray-300 truncate max-w-[200px]">0x...</span>
+                </div>
+                <div class="flex justify-between">
+                    <span>Account Nonce:</span>
+                    <span id="modalPermitNonce" class="text-gray-300">0</span>
+                </div>
+                <div class="flex justify-between">
+                    <span>Voucher Signature Validity:</span>
+                    <span id="modalPermitDeadline" class="text-gray-300">60 Mins (Vault tokens never expire)</span>
+                </div>
+            </div>
+
+            <!-- Status Message Banner -->
+            <div id="modalPermitStatus" class="hidden p-2.5 rounded-lg text-xs font-mono flex items-center space-x-2">
+                <span id="modalPermitSpinner" class="animate-spin text-sm">⏳</span>
+                <span id="modalPermitStatusText" class="text-gray-200">Preparing signature request...</span>
+            </div>
+
+            <!-- Actions -->
+            <div id="modalPermitActions" class="space-y-2 pt-1 flex flex-col">
+                <button id="btnBatchGaslessClaim" type="button" onclick="executeBatchGaslessPermitClaim()" class="hidden w-full py-2.5 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-orange-600/25 active:scale-95 cursor-pointer">
+                    <span>🔥 GASLESS BATCH CLAIM ALL (0 ETH · Relayed)</span>
+                </button>
+                <button id="btnSignPermitClaim" type="button" onclick="executeGaslessPermitClaim()" class="w-full py-2.5 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-mono font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 shadow-lg shadow-orange-600/25 active:scale-95 cursor-pointer">
+                    <span>✍️ SIGN GASLESS CLAIM (Round #0 · 0 ETH · Relayed)</span>
+                </button>
+                <button id="btnBatchDirectClaim" type="button" onclick="executeBatchDirectClaim()" class="hidden w-full py-2 bg-amber-950/70 hover:bg-amber-900/80 border border-amber-500/50 text-amber-200 font-mono font-bold text-[11px] rounded-xl transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                    <span>⚡ DIRECT CLAIM ALL (1 Tx · On-Chain)</span>
+                </button>
+                <button id="btnFallbackDirectClaim" type="button" onclick="executeDirectFallbackClaim()" class="w-full py-2 bg-orange-950/60 hover:bg-orange-900/70 border border-orange-500/50 text-orange-200 font-mono font-medium text-[11px] rounded-xl transition flex items-center justify-center space-x-1.5 active:scale-95 cursor-pointer">
+                    <span>⚡ DIRECT CLAIM ROUND #0 (1 Tx · On-Chain)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-cosmic-800 bg-cosmic-900/50 py-4 text-center text-xs text-gray-500 font-mono">
+        SpaceBux Protocol ($XBUX) · 100% Serverless Fair-Launch · Built on Base L2
+    </footer>
+
+    <!-- Contract & Configuration Scripts -->
+    <script src="contract-config.js?v=1.15"></script>
+    <!-- Coinbase Smart Wallet SDK (Passkey / WebAuthn) -->
+    <script type="module">
+        import { createCoinbaseWalletSDK } from 'https://cdn.jsdelivr.net/npm/@coinbase/wallet-sdk@4/+esm';
+        window.createCoinbaseWalletSDK = createCoinbaseWalletSDK;
+        try {
+            const activeChainId = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.chainId) || 84532;
+            const activeRpcUrl = activeChainId === 8453 ? 'https://mainnet.base.org' : 'https://sepolia.base.org';
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    const targetChainObj = { id: activeChainId, rpcUrl: activeRpcUrl };
+                    localStorage.setItem('-CBWSDK:SCWStateManager:activeChain', JSON.stringify(targetChainObj));
+                    let avail = [];
+                    try {
+                        const rawAvail = localStorage.getItem('-CBWSDK:SCWStateManager:availableChains');
+                        if (rawAvail) avail = JSON.parse(rawAvail);
+                    } catch (_) {}
+                    if (!Array.isArray(avail) || !avail.some(c => c && Number(c.id) === activeChainId)) {
+                        localStorage.setItem('-CBWSDK:SCWStateManager:availableChains', JSON.stringify([targetChainObj]));
+                    }
+                }
+            } catch (_) {}
+            const smartWalletLogo = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='bg' cx='0.5' cy='0.5' r='0.5'%3E%3Cstop offset='0' stop-color='%231e302b'/%3E%3Cstop offset='0.45' stop-color='%23111c19'/%3E%3Cstop offset='0.78' stop-color='%2309100e'/%3E%3Cstop offset='1' stop-color='%23040807'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='31' fill='url(%23bg) %230b1311' stroke='%231f302b' stroke-width='1.2'/%3E%3Cpolygon points='32,32 18,18 32,25' fill='%23d1fae5'/%3E%3Cpolygon points='32,32 18,18 25,32' fill='%235ea898'/%3E%3Cpolygon points='32,32 46,18 32,25' fill='%23ecfdf5'/%3E%3Cpolygon points='32,32 46,18 39,32' fill='%234d9082'/%3E%3Cpolygon points='32,32 46,46 39,32' fill='%23a7f3d0'/%3E%3Cpolygon points='32,32 46,46 32,39' fill='%233b7669'/%3E%3Cpolygon points='32,32 18,46 25,32' fill='%23a7f3d0'/%3E%3Cpolygon points='32,32 18,46 32,39' fill='%233b7669'/%3E%3Cpolygon points='32,32 32,2 27,27' fill='%23ffffff'/%3E%3Cpolygon points='32,32 32,2 37,27' fill='%2388cbbd'/%3E%3Cpolygon points='32,32 32,62 27,37' fill='%23e6fff9'/%3E%3Cpolygon points='32,32 32,62 37,37' fill='%23559e90'/%3E%3Cpolygon points='32,32 9,32 27,27' fill='%23ffffff'/%3E%3Cpolygon points='32,32 9,32 27,37' fill='%236cb8a9'/%3E%3Cpolygon points='32,32 55,32 37,27' fill='%23f0fdf9'/%3E%3Cpolygon points='32,32 55,32 37,37' fill='%234f9688'/%3E%3Ccircle cx='32' cy='32' r='1.8' fill='%23ffffff'/%3E%3C/svg%3E";
+            const sdk = createCoinbaseWalletSDK({
+                appName: 'SpaceBux ($XBUX)',
+                appLogoUrl: smartWalletLogo,
+                appChainIds: [activeChainId],
+                preference: { options: 'smartWalletOnly' }
+            });
+            window.coinbaseSDKInstance = sdk;
+            window.coinbaseSmartProvider = (sdk.getProvider && sdk.getProvider()) ||
+                                           (sdk.evm && sdk.evm.getProvider && sdk.evm.getProvider()) || null;
+            window.coinbaseSmartWalletReady = true;
+            try { window.dispatchEvent(new CustomEvent('coinbase:ready')); } catch (_) {}
+            console.log('[INIT] Coinbase Smart Wallet SDK pre-initialized successfully.');
+        } catch (e) {
+            console.warn('[INIT] Coinbase SDK pre-init notice:', e);
+        }
+    </script>
+    <script src="vault-cache.js?v=1.5" defer></script>
+    <script src="app.js?v=9.71" defer></script>
+</body>
+</html>
