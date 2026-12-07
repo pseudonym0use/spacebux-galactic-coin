@@ -10922,15 +10922,17 @@ function resetCustomPoolHost() {
 
 function getPoolWebSocketUrl(strategy) {
     const pool = POOL_REGISTRY[strategy] || POOL_REGISTRY.syndicate;
+    const customPool = localStorage.getItem('xbux_custom_pool_host');
+    if (customPool) {
+        return `wss://${customPool}${pool.wsPath}`;
+    }
     const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     if (isLocal) {
         return `ws://localhost:${pool.wsPort}`;
     }
     // Decoupled Cloudflare Edge coordinator with custom community pool override support
-    const customPool = localStorage.getItem('xbux_custom_pool_host');
     const defaultPoolHost = (typeof window !== 'undefined' && window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.poolHost) || 'pool.spacebux.fyi';
-    const originHost = customPool || defaultPoolHost;
-    return `wss://${originHost}${pool.wsPath}`;
+    return `wss://${defaultPoolHost}${pool.wsPath}`;
 }
 
 function enforcePoolModeForSmartWallet({ notify = false, preferredPool = 'syndicate' } = {}) {
