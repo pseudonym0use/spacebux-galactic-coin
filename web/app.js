@@ -12243,10 +12243,20 @@ async function openGaslessClaimModal(requestedRound = null, requestedVaultAddres
                 }
             }
         }
+        if (proofInfo && proofInfo.amount && BigInt(proofInfo.amount) > 0n && !proofInfo.relayerAddress) {
+            try {
+                const liveProof = await queryPoolRpcOnDemand("pool.get_merkle_proof", [targetRound, userAddress], vaultAddress);
+                if (liveProof && liveProof.relayerAddress) {
+                    proofInfo.relayerAddress = liveProof.relayerAddress;
+                    coordinatorAddr = liveProof.relayerAddress;
+                    if (matchedVerified) matchedVerified.relayerAddress = liveProof.relayerAddress;
+                }
+            } catch (_) {}
+        }
         if (seq !== permitModalRequestSeq) return;
 
         document.getElementById('modalPermitRound').textContent = `#${targetRound}`;
-        document.getElementById('modalPermitRelayer').textContent = coordinatorAddr;
+        document.getElementById('modalPermitRelayer').textContent = (proofInfo && proofInfo.relayerAddress) || coordinatorAddr;
         document.getElementById('modalPermitNonce').textContent = onChainNonce.toString();
         document.getElementById('modalPermitDeadline').textContent = "60 Mins (Vault tokens never expire)";
         if (btnPrev) btnPrev.disabled = targetRound <= 0;
