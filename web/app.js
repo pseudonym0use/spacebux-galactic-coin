@@ -12247,7 +12247,7 @@ async function openGaslessClaimModal(requestedRound = null, requestedVaultAddres
         }
         if (proofInfo && proofInfo.amount && BigInt(proofInfo.amount) > 0n && !proofInfo.relayerAddress) {
             try {
-                const liveProof = await queryPoolRpcOnDemand("pool.get_merkle_proof", [targetRound, userAddress], vaultAddress);
+                const liveProof = await queryPoolRpcOnDemand("pool.get_merkle_proof", [targetRound, userAddress], vaultAddress, 10000);
                 if (liveProof && liveProof.relayerAddress) {
                     proofInfo.relayerAddress = liveProof.relayerAddress;
                     coordinatorAddr = liveProof.relayerAddress;
@@ -12257,8 +12257,9 @@ async function openGaslessClaimModal(requestedRound = null, requestedVaultAddres
         }
         if (seq !== permitModalRequestSeq) return;
 
+        const resolvedRelayerAddr = (proofInfo && proofInfo.relayerAddress) || ethers.ZeroAddress;
         document.getElementById('modalPermitRound').textContent = `#${targetRound}`;
-        document.getElementById('modalPermitRelayer').textContent = (proofInfo && proofInfo.relayerAddress) || coordinatorAddr;
+        document.getElementById('modalPermitRelayer').textContent = resolvedRelayerAddr;
         document.getElementById('modalPermitNonce').textContent = onChainNonce.toString();
         document.getElementById('modalPermitDeadline').textContent = "60 Mins (Vault tokens never expire)";
         if (btnPrev) btnPrev.disabled = targetRound <= 0;
@@ -12336,7 +12337,7 @@ async function openGaslessClaimModal(requestedRound = null, requestedVaultAddres
                 netPayoutWei: netPayout.toString(),
                 merkleProof,
                 vaultAddress,
-                coordinatorAddress: (proofInfo && proofInfo.relayerAddress) || coordinatorAddr,
+                coordinatorAddress: (proofInfo && proofInfo.relayerAddress) || ethers.ZeroAddress,
                 nonce: Number(onChainNonce),
                 deadline
             };
