@@ -11,6 +11,16 @@ let provider = null;
 let signer = null;
 let wakeLockSentinel = null;
 
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 // Screen Wake-Lock Controller (Prevents iOS/Android Sleep Throttling during mining)
 async function requestScreenWakeLock() {
     if ('wakeLock' in navigator) {
@@ -509,7 +519,7 @@ function triggerMotherlodeShockwave(solverName, amount) {
     // Top ticker flash
     const ticker = document.getElementById('patronLiveTicker');
     if (ticker) {
-        ticker.innerHTML = `<span class="text-amber-300 font-bold animate-pulse">🚨 MOTHERLODE STRUCK! Solver ${solverName} won ${amount.toLocaleString()} $XBUX! (Presented by ${SANDBOX_STATE.marqueeSponsor})</span>`;
+        ticker.innerHTML = `<span class="text-amber-300 font-bold animate-pulse">🚨 MOTHERLODE STRUCK! Solver ${escapeHtml(solverName)} won ${escapeHtml(amount.toLocaleString())} $XBUX! (Presented by ${escapeHtml(SANDBOX_STATE.marqueeSponsor)})</span>`;
     }
 }
 
@@ -1955,7 +1965,7 @@ function showModalWalletNotice(customTitle, customBody) {
     const isMobileOrTablet = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
     if (titleEl) {
-        titleEl.innerHTML = `<span>⚠️</span><span>${customTitle || (isMobileOrTablet ? 'No Wallet Extension in Mobile Browser' : 'No Browser Wallet Extension Detected')}</span>`;
+        titleEl.innerHTML = `<span>⚠️</span><span>${escapeHtml(customTitle || (isMobileOrTablet ? 'No Wallet Extension in Mobile Browser' : 'No Browser Wallet Extension Detected'))}</span>`;
     }
     if (bodyEl) {
         bodyEl.textContent = customBody || (isMobileOrTablet
@@ -2693,7 +2703,7 @@ async function connectCoinbaseSmartWallet() {
         // Dynamic import fallback ONLY if module has not finished loading from CDN
         if (!coinbaseSmartProvider && !window.createCoinbaseWalletSDK) {
             try {
-                const mod = await import('https://cdn.jsdelivr.net/npm/@coinbase/wallet-sdk@4/+esm');
+                const mod = await import('https://cdn.jsdelivr.net/npm/@coinbase/wallet-sdk@4.4.0/+esm');
                 if (mod && mod.createCoinbaseWalletSDK) {
                     window.createCoinbaseWalletSDK = mod.createCoinbaseWalletSDK;
                 }
@@ -7585,6 +7595,9 @@ async function buildPoolVaultLedgerEntries(userAddr, isManual = false) {
 
 function renderAccountLedgerRows(tbody, rawEntries) {
     if (!tbody || !Array.isArray(rawEntries) || rawEntries.length === 0) return;
+    const esc = typeof escapeHtml === 'function'
+        ? escapeHtml
+        : (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     tbody.dataset.hasLedgerRows = 'true';
 
     // Canonical per-round deduplication: prevents stale Pool placeholders from conflicting with Solo entries
@@ -7698,12 +7711,12 @@ function renderAccountLedgerRows(tbody, rawEntries) {
 
         html += `
             <tr class="hover:bg-cosmic-900/40 transition">
-                <td class="py-2.5 ${typeClass}">${safeType}${txLink}</td>
-                <td class="py-2.5 text-amber-300">${roundLabel}</td>
-                <td class="py-2.5 text-gray-400 text-[11px]">${safeWeight}</td>
-                <td class="py-2.5 text-right font-bold ${amountColor}">${amountFormatted}</td>
+                <td class="py-2.5 ${typeClass}">${esc(safeType)}${txLink}</td>
+                <td class="py-2.5 text-amber-300">${esc(roundLabel)}</td>
+                <td class="py-2.5 text-gray-400 text-[11px]">${esc(safeWeight)}</td>
+                <td class="py-2.5 text-right font-bold ${amountColor}">${esc(amountFormatted)}</td>
                 <td class="py-2.5 text-right whitespace-nowrap">
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusClass}">${displayStatus}</span>${collectBtn}
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusClass}">${esc(displayStatus)}</span>${collectBtn}
                 </td>
             </tr>
         `;
@@ -8217,7 +8230,10 @@ async function refreshAccountLedger(isManual = false) {
         console.warn("refreshAccountLedger error:", e);
         if (tbody && (!tbody.innerHTML.trim() || tbody.innerHTML.includes('Loading') || tbody.innerHTML.includes('Connect your Web3') || tbody.innerHTML.includes('Click Refresh') || tbody.innerHTML.includes('Syncing on-chain'))) {
             const errMsg = (e && e.message) ? String(e.message).slice(0, 120) : 'RPC timeout';
-            tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-amber-400 text-xs">Sync error: ${errMsg}. <button type="button" onclick="refreshAccountLedger(true)" class="underline font-bold cursor-pointer">Tap to Retry</button></td></tr>`;
+            const escErr = typeof escapeHtml === 'function'
+                ? escapeHtml(errMsg)
+                : errMsg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-amber-400 text-xs">Sync error: ${escErr}. <button type="button" onclick="refreshAccountLedger(true)" class="underline font-bold cursor-pointer">Tap to Retry</button></td></tr>`;
         }
     } finally {
         isLedgerLoading = false;
@@ -10195,7 +10211,13 @@ function logTerminal(msg) {
     if (!body) return;
     const time = new Date().toISOString().split('T')[1].slice(0, 8);
     const div = document.createElement('div');
-    div.innerHTML = `<span class="text-gray-500">[${time}]</span> ${msg}`;
+    const tsSpan = document.createElement('span');
+    tsSpan.className = 'text-gray-500';
+    tsSpan.textContent = `[${time}] `;
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = String(msg ?? '');
+    div.appendChild(tsSpan);
+    div.appendChild(msgSpan);
     body.appendChild(div);
     while (body.children.length > 600) {
         body.removeChild(body.firstChild);
@@ -10362,7 +10384,7 @@ function renderPatronLeaderboard() {
     tableBody.innerHTML = '';
 
     if (displayList.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-gray-500 font-mono">No on-chain patrons recorded in Era ${currentEraSelection} yet. Be the first to fuel the reservoir! (Min: 1,000 $XBUX)</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-gray-500 font-mono">No on-chain patrons recorded in Era ${escapeHtml(currentEraSelection)} yet. Be the first to fuel the reservoir! (Min: 1,000 $XBUX)</td></tr>`;
         return;
     }
 
@@ -10416,18 +10438,18 @@ function renderPatronLeaderboard() {
             <td class="py-3 px-3 align-middle">${rankHtml}</td>
             <td class="py-3 px-3 align-middle">
                 <div class="font-bold text-white flex items-center space-x-1.5">
-                    <span>${patron.name}</span>
+                    <span>${escapeHtml(patron.name)}</span>
                 </div>
             </td>
             <td class="py-3 px-3 align-middle">${tierHtml}</td>
             <td class="py-3 px-3 align-middle">${amountHtml}</td>
             <td class="py-3 px-3 align-middle">
-                <div class="text-gray-300 text-[11px] truncate max-w-md" title="${patron.memo || ''}">
-                    <span class="italic ${patron.isGenesis ? 'text-amber-200/90 font-medium' : 'text-gray-300'}">"${patron.memo || 'Supporting SpaceBux Reservoir'}"</span>
+                <div class="text-gray-300 text-[11px] truncate max-w-md" title="${escapeHtml(patron.memo || '')}">
+                    <span class="italic ${patron.isGenesis ? 'text-amber-200/90 font-medium' : 'text-gray-300'}">"${escapeHtml(patron.memo || 'Supporting SpaceBux Reservoir')}"</span>
                 </div>
             </td>
             <td class="py-3 px-3 align-middle text-right text-[10px] text-gray-400">
-                ${patron.lastActive || 'Round #1'}
+                ${escapeHtml(patron.lastActive || 'Round #1')}
             </td>
         `;
         tableBody.appendChild(tr);
@@ -10862,8 +10884,13 @@ function normalizePoolHost(raw) {
     if (!raw || typeof raw !== 'string') return '';
     let host = raw.trim();
     host = host.replace(/^(wss?|https?):\/\//i, '');
-    host = host.split('/')[0].trim();
-    if (!host || /\s/.test(host)) return '';
+    host = host.split(/[/?#]/)[0].trim();
+    if (!host || !/^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(host)) return '';
+    const hostname = host.split(':')[0].toLowerCase();
+    const isClientLocal = typeof window !== 'undefined' && window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (!isClientLocal && (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('10.') || hostname.startsWith('192.168.') || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname))) {
+        return '';
+    }
     return host;
 }
 
@@ -11229,19 +11256,53 @@ function connectPoolWebSocket() {
             try {
                 const msg = JSON.parse(event.data);
                 if (msg.method === 'mining.notify' && Array.isArray(msg.params)) {
-                    const [nRound, nSeed, nChallenge, nVault, nDiff, nWorkerId] = msg.params;
-                    const challengeChanged = !SANDBOX_STATE.challenge || (nChallenge && SANDBOX_STATE.challenge.toLowerCase() !== nChallenge.toLowerCase());
-                    const workerIdChanged = nWorkerId !== undefined && nWorkerId !== null && Number(nWorkerId) > 0 && poolWorkerId !== Number(nWorkerId);
+                    const [rawRound, nSeed, nChallenge, nVault, nDiff, nWorkerId] = msg.params;
+                    const nRound = Number(rawRound);
+                    if (!Number.isSafeInteger(nRound) || nRound < 0) return;
 
-                    if (nWorkerId !== undefined && nWorkerId !== null && Number(nWorkerId) > 0) {
-                        poolWorkerId = Number(nWorkerId);
+                    const isCustomPool = Boolean(localStorage.getItem('xbux_custom_pool_host'));
+                    const canonicalPool = POOL_REGISTRY[currentMiningStrategy];
+                    const pinnedVault = (!isCustomPool && canonicalPool && canonicalPool.vaultAddress)
+                        ? canonicalPool.vaultAddress
+                        : (ethers.isAddress(nVault) ? ethers.getAddress(nVault) : getActiveVaultAddress());
+
+                    if (!isCustomPool && canonicalPool && canonicalPool.vaultAddress && nVault && ethers.isAddress(nVault)) {
+                        if (ethers.getAddress(nVault).toLowerCase() !== canonicalPool.vaultAddress.toLowerCase()) {
+                            logTerminal(`🚨 [POOL SECURITY] Rejected mining.notify with mismatched vault ${nVault} (expected ${canonicalPool.vaultAddress}).`);
+                            return;
+                        }
                     }
-                    if (nRound !== undefined && nRound !== null && nChallenge && typeof SANDBOX_STATE !== 'undefined' && SANDBOX_STATE) {
-                        currentEpochRound = Number(nRound);
+
+                    const effectiveSeed = (nSeed && /^0x[0-9a-fA-F]{64}$/.test(nSeed) && nSeed !== ethers.ZeroHash)
+                        ? nSeed
+                        : (SANDBOX_STATE.seed && /^0x[0-9a-fA-F]{64}$/.test(SANDBOX_STATE.seed) ? SANDBOX_STATE.seed : null);
+                    const tokenAddr = (typeof window !== 'undefined' && window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
+                    if (typeof ethers !== 'undefined' && ethers.AbiCoder && effectiveSeed && effectiveSeed !== ethers.ZeroHash && ethers.isAddress(tokenAddr) && ethers.isAddress(pinnedVault)) {
+                        const expectedChallenge = ethers.keccak256(
+                            ethers.AbiCoder.defaultAbiCoder().encode(
+                                ['uint256', 'address', 'uint256', 'bytes32', 'address'],
+                                [Number(BASE_SEPOLIA_CHAIN_ID), tokenAddr, nRound, effectiveSeed, pinnedVault]
+                            )
+                        );
+                        if (!nChallenge || String(nChallenge).toLowerCase() !== expectedChallenge.toLowerCase()) {
+                            logTerminal(`🚨 [POOL SECURITY] Rejected forged mining.notify challenge for Round #${nRound} (vault mismatch / challenge hijack attempt).`);
+                            return;
+                        }
+                    }
+
+                    const challengeChanged = !SANDBOX_STATE.challenge || (nChallenge && SANDBOX_STATE.challenge.toLowerCase() !== nChallenge.toLowerCase());
+                    const parsedWorkerId = Number(nWorkerId);
+                    const workerIdChanged = Number.isSafeInteger(parsedWorkerId) && parsedWorkerId > 0 && poolWorkerId !== parsedWorkerId;
+
+                    if (Number.isSafeInteger(parsedWorkerId) && parsedWorkerId > 0) {
+                        poolWorkerId = parsedWorkerId;
+                    }
+                    if (nChallenge && typeof SANDBOX_STATE !== 'undefined' && SANDBOX_STATE) {
+                        currentEpochRound = nRound;
                         localStorage.setItem('xbux_epoch_round', String(currentEpochRound));
-                        SANDBOX_STATE.round = Number(nRound);
-                        if (nSeed && nSeed !== '0x0000000000000000000000000000000000000000000000000000000000000000') {
-                            SANDBOX_STATE.seed = nSeed;
+                        SANDBOX_STATE.round = nRound;
+                        if (effectiveSeed) {
+                            SANDBOX_STATE.seed = effectiveSeed;
                         }
                         SANDBOX_STATE.challenge = nChallenge;
                         ensurePoolRoundTracking(nRound);
@@ -11275,7 +11336,7 @@ function connectPoolWebSocket() {
                                     await window.VaultCache.saveReceipt({
                                         round: prevR,
                                         miner: userAddress,
-                                        vaultAddress: nVault,
+                                        vaultAddress: pinnedVault,
                                         amountWei: proofInfo.amount.toString(),
                                         merkleProof: proofInfo.proof,
                                         claimed: false
@@ -11288,10 +11349,16 @@ function connectPoolWebSocket() {
                     }
                 } else if (msg.method === 'pool.round_settled' && Array.isArray(msg.params)) {
                     const [settleData] = msg.params;
-                    const r = settleData.round;
+                    if (!settleData || typeof settleData !== 'object') return;
+                    const r = Number(settleData.round);
+                    if (!Number.isSafeInteger(r) || r < 0) return;
                     logTerminal(`🎉 [POOL SETTLEMENT] Round #${r} settled on-chain! Querying your reward allocation...`);
                     if (userAddress && userAddress.startsWith('0x') && userAddress !== '0x0000000000000000000000000000000000000000') {
-                        const settledVault = settleData.vaultAddress || getActiveVaultAddress();
+                        const isCustomPool = Boolean(localStorage.getItem('xbux_custom_pool_host'));
+                        const canonicalPool = POOL_REGISTRY[currentMiningStrategy];
+                        const settledVault = (!isCustomPool && canonicalPool && canonicalPool.vaultAddress)
+                            ? canonicalPool.vaultAddress
+                            : (ethers.isAddress(settleData.vaultAddress) ? ethers.getAddress(settleData.vaultAddress) : getActiveVaultAddress());
                         const hasBountyInRound = (settleData.motherlodeFinder && settleData.motherlodeFinder.toLowerCase() === userAddress.toLowerCase())
                             || (Array.isArray(settleData.motherlodeFinders) && settleData.motherlodeFinders.some(f => f && f.toLowerCase() === userAddress.toLowerCase()))
                             || (settleData.finderBountyWei && BigInt(settleData.finderBountyWei) > 0n);
