@@ -337,7 +337,7 @@
             timestamp: share.timestamp || Date.now()
         };
 
-        return new Promise((resolve) => {
+        const saved = await new Promise((resolve) => {
             try {
                 const tx = db.transaction('active_shares', 'readwrite');
                 const store = tx.objectStore('active_shares');
@@ -346,6 +346,40 @@
                 tx.onerror = () => resolve(false);
             } catch (e) {
                 resolve(false);
+            }
+        });
+        if (roundNum > 3) {
+            pruneActiveShares(roundNum - 3).catch(() => {});
+        }
+        return saved;
+    }
+
+    /**
+     * Prune old active_shares entries to prevent IndexedDB quota exhaustion (R3-LOW-01)
+     */
+    async function pruneActiveShares(minRoundToKeep) {
+        const db = await getDB();
+        if (!db || !Number.isFinite(minRoundToKeep) || minRoundToKeep <= 0) return 0;
+        return new Promise((resolve) => {
+            let deleted = 0;
+            try {
+                const tx = db.transaction('active_shares', 'readwrite');
+                const store = tx.objectStore('active_shares');
+                const index = store.index('by_round');
+                const range = IDBKeyRange.upperBound(minRoundToKeep, true);
+                const req = index.openCursor(range);
+                req.onsuccess = (event) => {
+                    const cursor = event.target.result;
+                    if (cursor) {
+                        cursor.delete();
+                        deleted++;
+                        cursor.continue();
+                    }
+                };
+                tx.oncomplete = () => resolve(deleted);
+                tx.onerror = () => resolve(deleted);
+            } catch (e) {
+                resolve(deleted);
             }
         });
     }
@@ -358,6 +392,9 @@
         "function claimShareBatch(uint256[] calldata rounds, uint256[] calldata amounts, bytes32[][] calldata proofs) external",
         "function claimFinderBounty(uint256 r) external",
         "function hasClaimedRoutine(uint256 r, address miner) view returns (bool)",
+        "function finderGoldenCount(uint256 r, address finder) view returns (uint256)",
+        "function totalGoldenNonces(uint256 r) view returns (uint256)",
+        "function hasClaimedFinder(uint256 r, address finder) view returns (bool)",
         "function settlements(uint256 r) view returns (bytes32 merkleRoot, uint256 routineTokensClaimable, uint256 motherlodePotTotal, uint256 finderBountyAmount, address motherlodeFinder, bool settled, bool finderClaimed)"
     ];
 
@@ -437,23 +474,31 @@
             throw new Error("No settled, unclaimed rounds found on-chain for this vault yet.");
         }
 
-        let tx;
-        if (rounds.length === 1) {
-            tx = await vault.claimShare(rounds[0], amounts[0], proofs[0]);
-        } else {
-            tx = await vault.claimShareBatch(rounds, amounts, proofs);
-        }
+        const CHUNK_SIZE = 50;
+        let lastRec = null;
+        for (let start = 0; start < rounds.length; start += CHUNK_SIZE) {
+            const cRounds = rounds.slice(start, start + CHUNK_SIZE);
+            const cAmounts = amounts.slice(start, start + CHUNK_SIZE);
+            const cProofs = proofs.slice(start, start + CHUNK_SIZE);
+            let tx;
+            if (cRounds.length === 1) {
+                tx = await vault.claimShare(cRounds[0], cAmounts[0], cProofs[0]);
+            } else {
+                tx = await vault.claimShareBatch(cRounds, cAmounts, cProofs);
+            }
 
-        const rec = await tx.wait();
-        for (const rnd of rounds) {
-            const orig = receiptByRound.get(Number(rnd));
-            await markClaimed(rnd, userAddr, vaultAddress, rec.hash, orig ? {
-                amountWei: orig.amountWei,
-                merkleProof: orig.merkleProof,
-                claimType: 'direct'
-            } : { claimType: 'direct' });
+            const rec = await tx.wait();
+            lastRec = rec;
+            for (const rnd of cRounds) {
+                const orig = receiptByRound.get(Number(rnd));
+                await markClaimed(rnd, userAddr, vaultAddress, rec.hash, orig ? {
+                    amountWei: orig.amountWei,
+                    merkleProof: orig.merkleProof,
+                    claimType: 'direct'
+                } : { claimType: 'direct' });
+            }
         }
-        return rec;
+        return lastRec;
     }
 
     /**
@@ -469,9 +514,6 @@
         if (!settlement || !settlement.settled) {
             throw new Error(`Round #${round} is not yet settled on-chain`);
         }
-        if (!settlement.motherlodeFinder || settlement.motherlodeFinder.toLowerCase() !== userAddr.toLowerCase()) {
-            throw new Error(`Wallet ${userAddr} is not the Motherlode finder for Round #${round}`);
-        }
         if (!settlement.finderBountyAmount || BigInt(settlement.finderBountyAmount) === 0n) {
             throw new Error(`Round #${round} has 0 Finder Bounty on-chain`);
         }
@@ -479,12 +521,40 @@
             throw new Error(`Round #${round} Finder Bounty is already claimed on-chain`);
         }
 
+        // Multi-finder V3 support (R2-MEDIUM-02): check finderGoldenCount & hasClaimedFinder before falling back to motherlodeFinder
+        let expectedBounty = BigInt(settlement.finderBountyAmount);
+        let usedMultiFinder = false;
+        try {
+            const [count, totalHits, alreadyClaimedFinder] = await Promise.all([
+                readVault.finderGoldenCount(round, userAddr),
+                readVault.totalGoldenNonces(round),
+                readVault.hasClaimedFinder(round, userAddr)
+            ]);
+            usedMultiFinder = true;
+            if (alreadyClaimedFinder) {
+                throw new Error(`Round #${round} Finder Bounty is already claimed by ${userAddr}`);
+            }
+            if (BigInt(count) === 0n) {
+                throw new Error(`Wallet ${userAddr} is not a Motherlode finder for Round #${round}`);
+            }
+            if (BigInt(totalHits) > 0n) {
+                expectedBounty = (BigInt(settlement.finderBountyAmount) * BigInt(count)) / BigInt(totalHits);
+            }
+        } catch (mfErr) {
+            const isMissingMethod = mfErr && (mfErr.code === 'CALL_EXCEPTION' || mfErr.code === 'BAD_DATA');
+            if (usedMultiFinder || !isMissingMethod) throw mfErr;
+            // Legacy V1/V2 fallback only when contract does not implement multi-finder views
+            if (!settlement.motherlodeFinder || settlement.motherlodeFinder.toLowerCase() !== userAddr.toLowerCase()) {
+                throw new Error(`Wallet ${userAddr} is not the Motherlode finder for Round #${round}`);
+            }
+        }
+
         const tx = await vault.claimFinderBounty(round);
         const rec = await tx.wait();
         return {
             hash: rec.hash,
             receipt: rec,
-            amountWei: settlement.finderBountyAmount.toString()
+            amountWei: expectedBounty.toString()
         };
     }
 
@@ -499,6 +569,7 @@
             getUnclaimedReceiptsForOtherMiners,
             markClaimed,
             saveActiveShare,
+            pruneActiveShares,
             executeDirectClaim,
             executeDirectClaimBatch,
             executeDirectFinderClaim
