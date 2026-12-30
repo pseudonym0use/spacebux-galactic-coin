@@ -328,7 +328,7 @@ console.log("\n[Test 9] Headless Real app.js Boot & TDZ Regression Guard (Discon
         };
         let capturedTimerFn = null;
         const win = {
-            location: { origin: 'https://spacebux.fyi', pathname: '/', search: '', href: 'https://spacebux.fyi/' },
+            location: { origin: 'https://spacebux.eth.limo', pathname: '/', search: '', href: 'https://spacebux.eth.limo/' },
             navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) MetaMaskMobile', hardwareConcurrency: 4 },
             localStorage: { getItem: (k) => bootStore[k] ?? null, setItem: (k, v) => { bootStore[k] = String(v); }, removeItem: (k) => { delete bootStore[k]; } },
             document: doc,
@@ -432,7 +432,7 @@ console.log("\n[Test 9] Headless Real app.js Boot & TDZ Regression Guard (Discon
         createElement() { return makeDomEl(); }, addEventListener() {}
     };
     const win = {
-        location: { origin: 'https://spacebux.fyi', pathname: '/', search: '', href: 'https://spacebux.fyi/' },
+        location: { origin: 'https://spacebux.eth.limo', pathname: '/', search: '', href: 'https://spacebux.eth.limo/' },
         navigator: { userAgent: 'Mozilla/5.0', hardwareConcurrency: 4 },
         localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
         document: doc,
@@ -509,7 +509,7 @@ console.log("\n[Test 9] Headless Real app.js Boot & TDZ Regression Guard (Discon
         };
         MockWallet11.createRandom = () => new MockWallet11();
         const win11 = {
-            location: { origin: 'https://spacebux.fyi', pathname: '/', search: '', href: 'https://spacebux.fyi/' },
+            location: { origin: 'https://spacebux.eth.limo', pathname: '/', search: '', href: 'https://spacebux.eth.limo/' },
             navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) CoinbaseBrowser', hardwareConcurrency: 4 },
             localStorage: { getItem: (k) => store11[k] ?? null, setItem: (k, v) => { store11[k] = String(v); }, removeItem: (k) => { delete store11[k]; } },
             document: doc11,
@@ -1579,7 +1579,65 @@ console.log("\n[Test 9] Headless Real app.js Boot & TDZ Regression Guard (Discon
 
         console.log("  ✓ Passed Test 22: Progressive ledger re-render, pool error isolation, Retry Sync guard, and closedRounds rollover refresh certified.");
     }
-    console.log("\n🎉 ALL 22 AUTOMATED VERIFICATION TESTS PASSED WITH 0 FAILURES!\n");
+
+    // ------------------------------------------------------------------
+    // Test 23: SoloMinerVault Config, ABIs & Recipient Routing Guard
+    // ------------------------------------------------------------------
+    console.log("\n[Test 23] SoloMinerVault Config, ABIs & Recipient Routing Guard...");
+    {
+        const contractConfig = require(path.join(__dirname, '../web/contract-config.js'));
+        assert.strictEqual(
+            contractConfig.BASE_SEPOLIA_CONFIG.soloVaultFactoryAddress,
+            '0x70072E48932C880ba9815B11881d589CDBe64844',
+            'BASE_SEPOLIA_CONFIG must expose Base Mainnet SoloMinerVaultFactory address'
+        );
+        assert.ok(Array.isArray(contractConfig.SOLO_VAULT_FACTORY_ABI) && contractConfig.SOLO_VAULT_FACTORY_ABI.some(s => s.includes('createVault')), 'SOLO_VAULT_FACTORY_ABI must include createVault');
+        assert.ok(Array.isArray(contractConfig.SOLO_VAULT_ABI) && contractConfig.SOLO_VAULT_ABI.some(s => s.includes('claimAndForward')), 'SOLO_VAULT_ABI must include claimAndForward');
+
+        const appSource = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+        const startIdx = appSource.indexOf('let soloVaultState =');
+        const endIdx = appSource.indexOf('async function syncSoloVaultState', startIdx);
+        assert.ok(startIdx > 0 && endIdx > startIdx, 'SoloMinerVault helpers must exist in web/app.js');
+        const snippet = appSource.slice(startIdx, endIdx);
+
+        const OWNER = '0x1111111111111111111111111111111111111111';
+        const VAULT = '0x2222222222222222222222222222222222222222';
+        const POOL_VAULT = '0x3333333333333333333333333333333333333333';
+        const FACTORY = contractConfig.BASE_SEPOLIA_CONFIG.soloVaultFactoryAddress;
+
+        const ctx23 = vm.createContext({
+            window: { BASE_SEPOLIA_CONFIG: { soloVaultFactoryAddress: FACTORY } },
+            currentMode: 'live',
+            currentMiningStrategy: 'solo',
+            userAddress: OWNER,
+            getActiveVaultAddress: () => POOL_VAULT
+        });
+        vm.runInContext(snippet, ctx23);
+
+        // Before vault resolution: falls back cleanly to EOA
+        assert.strictEqual(vm.runInContext('getActiveSoloRecipient()', ctx23), OWNER, 'Unresolved vault must fall back to EOA');
+        assert.strictEqual(vm.runInContext('getActiveMiningRecipient()', ctx23), OWNER, 'Solo recipient must match EOA before vault sync');
+
+        // After vault resolution for matching owner/factory: routes to deterministic SoloMinerVault
+        vm.runInContext(`soloVaultState = { owner: '${OWNER.toLowerCase()}', factory: '${FACTORY.toLowerCase()}', predictedAddress: '${VAULT}', deployedAddress: '${VAULT}', submitter: null };`, ctx23);
+        assert.strictEqual(vm.runInContext('getActiveSoloRecipient()', ctx23), VAULT, 'Resolved vault must route Solo recipient to SoloMinerVault');
+        assert.strictEqual(vm.runInContext('getActiveMiningRecipient()', ctx23), VAULT, 'Solo mining recipient must use SoloMinerVault');
+
+        // Switching to Pool strategy still returns pool vault
+        vm.runInContext(`currentMiningStrategy = 'syndicate';`, ctx23);
+        assert.strictEqual(vm.runInContext('getActiveMiningRecipient()', ctx23), POOL_VAULT, 'Pool strategy must keep pool vault recipient');
+
+        // Switching back to Solo when factory is unconfigured (e.g., Mainnet) falls back cleanly to EOA
+        vm.runInContext(`currentMiningStrategy = 'solo'; window.BASE_SEPOLIA_CONFIG = {};`, ctx23);
+        assert.strictEqual(vm.runInContext('getActiveSoloRecipient()', ctx23), OWNER, 'Unconfigured factory must fall back to EOA');
+
+        // Account switch reset clears vault state
+        vm.runInContext(`window.BASE_SEPOLIA_CONFIG = { soloVaultFactoryAddress: '${FACTORY}' }; resetSoloVaultState();`, ctx23);
+        assert.strictEqual(vm.runInContext('getActiveSoloRecipient()', ctx23), OWNER, 'resetSoloVaultState must clear previous owner vault');
+
+        console.log("  ✓ Passed Test 23: SoloMinerVault config, ABIs, deterministic recipient routing, pool isolation, and reset guard certified.");
+    }
+    console.log("\n🎉 ALL 23 AUTOMATED VERIFICATION TESTS PASSED WITH 0 FAILURES!\n");
 })().catch((err) => {
     console.error("Test suite failed:", err);
     process.exit(1);

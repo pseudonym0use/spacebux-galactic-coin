@@ -35,7 +35,8 @@ const BASE_SEPOLIA_CONFIG = {
     gracePeriod: 900,
     multicall3Address: "0xcA11bde05977b3631167028862bE2a173976CA11",
     syndicateVaultAddress: "0x8fdA9d07Bb9DD32253385b2758768A4C4E35a680",
-    hunterVaultAddress: "0xdd3F66852f50b65Bd91181CCB8d4928B417Eedb7"
+    hunterVaultAddress: "0xdd3F66852f50b65Bd91181CCB8d4928B417Eedb7",
+    soloVaultFactoryAddress: "0x70072E48932C880ba9815B11881d589CDBe64844"
 };
 
 const MULTICALL3_ABI = [
@@ -95,11 +96,30 @@ const SPACE_BUCKS_ABI = [
     "event MarqueeExpired(uint256 indexed round, string previousSponsor)"
 ];
 
+const SOLO_VAULT_FACTORY_ABI = [
+    "function token() view returns (address)",
+    "function implementation() view returns (address)",
+    "function vaultOf(address owner) view returns (address)",
+    "function predictVault(address owner) view returns (address)",
+    "function createVault(address submitter) returns (address vault)"
+];
+
+const SOLO_VAULT_ABI = [
+    "function token() view returns (address)",
+    "function owner() view returns (address)",
+    "function submitter() view returns (address)",
+    "function setSubmitter(address newSubmitter)",
+    "function submitWork(uint256 r, uint256[8] calldata nonces, bytes[8] calldata solutions)",
+    "function claimAndForward(uint256[] calldata rounds) returns (uint256 forwarded)"
+];
+
 if (typeof window !== 'undefined') {
     window.BASE_SEPOLIA_CONFIG = BASE_SEPOLIA_CONFIG;
     window.SPACE_BUCKS_ABI = SPACE_BUCKS_ABI;
     window.MULTICALL3_ABI = MULTICALL3_ABI;
+    window.SOLO_VAULT_FACTORY_ABI = SOLO_VAULT_FACTORY_ABI;
+    window.SOLO_VAULT_ABI = SOLO_VAULT_ABI;
 }
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { BASE_SEPOLIA_CONFIG, SPACE_BUCKS_ABI, MULTICALL3_ABI };
+    module.exports = { BASE_SEPOLIA_CONFIG, SPACE_BUCKS_ABI, MULTICALL3_ABI, SOLO_VAULT_FACTORY_ABI, SOLO_VAULT_ABI };
 }

@@ -61,6 +61,10 @@ pub struct AppState {
     pub config: CoordinatorConfig,
     pub job: RwLock<JobState>,
     pub ledger: RwLock<PoolLedger>,
+    pub proof_tree_cache: RwLock<HashMap<u64, crate::merkle::MerkleTree>>,
+    pub manifest_cache: RwLock<HashMap<u64, serde_json::Value>>,
+    pub ip_connections: RwLock<HashMap<std::net::IpAddr, usize>>,
+    pub verify_semaphore: Arc<tokio::sync::Semaphore>,
     pub pg: Option<Arc<PostgresStore>>,
     pub relayer: OnceLock<Arc<PoolRelayer>>,
     pub notify_tx: broadcast::Sender<BroadcastEvent>,
@@ -84,6 +88,10 @@ impl AppState {
                 settled_rounds: HashSet::new(),
             }),
             ledger: RwLock::new(PoolLedger::new()),
+            proof_tree_cache: RwLock::new(HashMap::new()),
+            manifest_cache: RwLock::new(HashMap::new()),
+            ip_connections: RwLock::new(HashMap::new()),
+            verify_semaphore: Arc::new(tokio::sync::Semaphore::new(16)),
             pg,
             relayer: OnceLock::new(),
             notify_tx,
@@ -215,6 +223,12 @@ async fn handle_dry_run_settle(
     State(state): State<Arc<AppState>>,
     Json(req): Json<DryRunSettleRequest>,
 ) -> Result<Json<DryRunSettleResponse>, (StatusCode, String)> {
+    if !state.config.shadow_mode {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "POST /shadow/settle is disabled in primary mode".to_string(),
+        ));
+    }
     let routine_wei = U256::from_str_radix(&req.gross_routine_reward_wei, 10)
         .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid grossRoutineRewardWei".to_string()))?;
     let ml_wei = match &req.motherlode_pot_wei {

@@ -698,13 +698,402 @@ function getActiveVaultAddress() {
     return SYNDICATE_VAULT_ADDRESS;
 }
 
+let soloVaultState = { owner: null, factory: null, predictedAddress: null, deployedAddress: null, submitter: null };
+let _soloVaultLoggedKey = null;
+
+function resetSoloVaultState() {
+    soloVaultState = { owner: null, factory: null, predictedAddress: null, deployedAddress: null, submitter: null };
+    _soloVaultLoggedKey = null;
+    if (typeof updateSoloVaultUI === 'function') updateSoloVaultUI();
+}
+
+function getSoloVaultFactoryAddress() {
+    if (typeof currentMode !== 'undefined' && currentMode !== 'live') return null;
+    const addr = (typeof window !== 'undefined' && window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.soloVaultFactoryAddress) || null;
+    return (typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr)) ? addr : null;
+}
+
+function getActiveSoloRecipient() {
+    const factoryAddr = getSoloVaultFactoryAddress();
+    const isValidUser = (typeof userAddress !== 'undefined' && userAddress && userAddress.startsWith('0x') && userAddress.length === 42);
+    if (!isValidUser) return '0x0000000000000000000000000000000000000001';
+    if (factoryAddr &&
+        soloVaultState &&
+        soloVaultState.owner === userAddress.toLowerCase() &&
+        soloVaultState.factory === factoryAddr.toLowerCase() &&
+        soloVaultState.predictedAddress &&
+        soloVaultState.predictedAddress.startsWith('0x') &&
+        soloVaultState.predictedAddress.length === 42) {
+        return soloVaultState.predictedAddress;
+    }
+    return userAddress;
+}
+
 function getActiveMiningRecipient() {
     if (typeof currentMiningStrategy !== 'undefined' && currentMiningStrategy !== 'solo') {
         return getActiveVaultAddress();
     }
-    return (typeof userAddress !== 'undefined' && userAddress && userAddress.startsWith('0x') && userAddress.length === 42)
-        ? userAddress
-        : '0x0000000000000000000000000000000000000001';
+    return getActiveSoloRecipient();
+}
+
+async function syncSoloVaultState(force = false) {
+    const factoryAddr = getSoloVaultFactoryAddress();
+    const isValidUser = (typeof userAddress !== 'undefined' && userAddress && userAddress.startsWith('0x') && userAddress.length === 42);
+    if (!factoryAddr || !isValidUser) {
+        resetSoloVaultState();
+        return null;
+    }
+    const ownerLower = userAddress.toLowerCase();
+    const factoryLower = factoryAddr.toLowerCase();
+    if (!force &&
+        soloVaultState.owner === ownerLower &&
+        soloVaultState.factory === factoryLower &&
+        soloVaultState.predictedAddress) {
+        return soloVaultState;
+    }
+    try {
+        const readProvider = (typeof getReadOnlyRpcProvider === 'function') ? getReadOnlyRpcProvider() : null;
+        if (!readProvider || typeof ethers === 'undefined') return null;
+        const factoryAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_FACTORY_ABI) || (typeof SOLO_VAULT_FACTORY_ABI !== 'undefined' ? SOLO_VAULT_FACTORY_ABI : null);
+        const vaultAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_ABI) || (typeof SOLO_VAULT_ABI !== 'undefined' ? SOLO_VAULT_ABI : null);
+        if (!factoryAbi) return null;
+        const factory = new ethers.Contract(factoryAddr, factoryAbi, readProvider);
+        const timeoutMs = typeof RPC_VIEW_TIMEOUT_MS !== 'undefined' ? RPC_VIEW_TIMEOUT_MS : 6000;
+        const [predicted, deployed] = await withRpcTimeout(
+            Promise.all([factory.predictVault(userAddress), factory.vaultOf(userAddress)]),
+            timeoutMs,
+            'soloVault lookup'
+        );
+        const zero = '0x0000000000000000000000000000000000000000';
+        let deployedAddress = null;
+        let submitter = null;
+        if (deployed && deployed.toLowerCase() !== zero) {
+            deployedAddress = deployed;
+            if (vaultAbi) {
+                try {
+                    const vault = new ethers.Contract(deployed, vaultAbi, readProvider);
+                    submitter = await withRpcTimeout(vault.submitter(), timeoutMs, 'soloVault submitter');
+                } catch (_) {}
+            }
+        }
+        soloVaultState = {
+            owner: ownerLower,
+            factory: factoryLower,
+            predictedAddress: predicted,
+            deployedAddress,
+            submitter
+        };
+        const logKey = `${ownerLower}:${factoryLower}:${deployedAddress ? '1' : '0'}`;
+        if (_soloVaultLoggedKey !== logKey && typeof logTerminal === 'function') {
+            _soloVaultLoggedKey = logKey;
+            logTerminal(`🛡️ [SOLO VAULT] Personal anti-griefing vault: ${predicted} (${deployedAddress ? 'Deployed' : 'Deploys on Start Brewing'})`);
+        }
+        if (typeof updateSoloVaultUI === 'function') updateSoloVaultUI();
+        return soloVaultState;
+    } catch (e) {
+        console.warn('[SOLO VAULT] syncSoloVaultState notice:', e.message || e);
+        return soloVaultState.predictedAddress ? soloVaultState : null;
+    }
+}
+
+async function ensureSoloVaultReadyForSubmit() {
+    const factoryAddr = getSoloVaultFactoryAddress();
+    if (!factoryAddr || !userAddress || !userAddress.startsWith('0x') || userAddress.length !== 42) {
+        return { useVault: false, recipient: userAddress, submitterAuthorized: false };
+    }
+    await syncSoloVaultState(true);
+    if (!soloVaultState.predictedAddress) {
+        return { useVault: false, recipient: userAddress, submitterAuthorized: false };
+    }
+    const sw = (typeof getOrCreateSessionWallet === 'function') ? getOrCreateSessionWallet() : null;
+    const desiredSubmitter = (sw && sw.address) ? sw.address : '0x0000000000000000000000000000000000000000';
+    const factoryAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_FACTORY_ABI) || SOLO_VAULT_FACTORY_ABI;
+
+    if (!soloVaultState.deployedAddress) {
+        logTerminal(`🛡️ [SOLO VAULT] Deploying your personal anti-griefing vault clone (Gas Tank authorized)...`);
+        if (activeWalletType === 'smart_wallet' && coinbaseSmartProvider) {
+            const factoryIface = new ethers.Interface(factoryAbi);
+            const data = factoryIface.encodeFunctionData("createVault", [desiredSubmitter]);
+            const chainHex = '0x' + BASE_SEPOLIA_CHAIN_ID.toString(16);
+            const paymasterUrl = window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.paymasterRpcUrl;
+            const sendCreate = async (usePaymaster) => {
+                const paramsObj = {
+                    version: '1.0',
+                    chainId: chainHex,
+                    from: userAddress,
+                    calls: [{ to: factoryAddr, value: '0x0', data }]
+                };
+                if (usePaymaster && paymasterUrl) {
+                    paramsObj.capabilities = { paymasterService: { url: paymasterUrl } };
+                }
+                return await coinbaseSmartProvider.request({
+                    method: 'wallet_sendCalls',
+                    params: [paramsObj]
+                });
+            };
+            let createSent = false;
+            if (paymasterUrl) {
+                try {
+                    await sendCreate(true);
+                    createSent = true;
+                } catch (pmErr) {
+                    if (classifySmartWalletCallError(pmErr) === 'rejected') throw pmErr;
+                }
+            }
+            if (!createSent) {
+                await sendCreate(false);
+            }
+            for (let i = 0; i < 15; i++) {
+                await new Promise(r => setTimeout(r, 1500));
+                await syncSoloVaultState(true);
+                if (soloVaultState.deployedAddress) break;
+            }
+            if (!soloVaultState.deployedAddress) {
+                throw new Error('SoloMinerVault deployment pending confirmation — please retry in a few seconds.');
+            }
+        } else if (signer) {
+            const factoryWithSigner = new ethers.Contract(factoryAddr, factoryAbi, signer);
+            const tx = await factoryWithSigner.createVault(desiredSubmitter);
+            logTerminal(`⏳ [SOLO VAULT TX] Deploy Hash: ${tx.hash}`);
+            if (typeof waitForReceiptSafe === 'function') {
+                await waitForReceiptSafe(tx.hash, 45000);
+            } else {
+                await tx.wait();
+            }
+            await syncSoloVaultState(true);
+        } else {
+            throw new Error('Connect your wallet to deploy your personal SoloMinerVault on first submit.');
+        }
+        logTerminal(`🛡️ [SOLO VAULT DEPLOYED] Created personal vault ${soloVaultState.deployedAddress} (Gas Tank authorized as submitter)`);
+    }
+
+    const submitterAuthorized = Boolean(
+        soloVaultState.submitter &&
+        desiredSubmitter &&
+        desiredSubmitter !== '0x0000000000000000000000000000000000000000' &&
+        soloVaultState.submitter.toLowerCase() === desiredSubmitter.toLowerCase()
+    );
+    return {
+        useVault: true,
+        vaultAddress: soloVaultState.deployedAddress,
+        submitterAuthorized
+    };
+}
+
+function updateSoloVaultUI() {
+    if (typeof document === 'undefined') return;
+    const factoryAddr = getSoloVaultFactoryAddress();
+    const isSolo = (typeof currentMiningStrategy === 'undefined' || currentMiningStrategy === 'solo');
+    const isValidUser = (typeof userAddress !== 'undefined' && userAddress && userAddress.startsWith('0x') && userAddress.length === 42);
+
+    const isSmartWallet = (typeof activeWalletType !== 'undefined' && activeWalletType === 'smart_wallet');
+    const badgeMode = document.getElementById('badgeSoloStrategyMode');
+    if (badgeMode && !isSmartWallet) {
+        badgeMode.textContent = factoryAddr ? '🛡️ Vault Clone' : 'Direct L2';
+    }
+    const lblFooter = document.getElementById('lblSoloFooterMode');
+    if (lblFooter && !isSmartWallet) {
+        lblFooter.textContent = factoryAddr ? 'Anti-Griefing Vault' : 'On-Chain Direct';
+    }
+    if (isSolo) {
+        const lblPoolWsStatus = document.getElementById('lblPoolWsStatus');
+        if (lblPoolWsStatus) {
+            lblPoolWsStatus.textContent = factoryAddr ? 'Solo Mining (🛡️ Vault)' : 'Solo Mining (Direct)';
+        }
+    }
+
+    const bar = document.getElementById('soloVaultStatusBar');
+    if (!bar) return;
+    if (!isSolo || !factoryAddr || !isValidUser) {
+        bar.classList.add('hidden');
+        return;
+    }
+    bar.classList.remove('hidden');
+
+    const linkAddr = document.getElementById('linkSoloVaultAddr');
+    const badgeState = document.getElementById('badgeSoloVaultState');
+    const badgeTank = document.getElementById('badgeSoloVaultTank');
+    const btnDeploy = document.getElementById('btnDeploySoloVaultNow');
+    const btnLink = document.getElementById('btnLinkSoloVaultTank');
+
+    const targetAddr = soloVaultState.deployedAddress || soloVaultState.predictedAddress;
+    if (linkAddr) {
+        if (targetAddr && targetAddr.startsWith('0x') && targetAddr.length === 42) {
+            linkAddr.textContent = `${targetAddr.slice(0, 6)}...${targetAddr.slice(-4)}`;
+            const explorer = (typeof getActiveExplorerUrl === 'function') ? getActiveExplorerUrl() : 'https://basescan.org';
+            linkAddr.href = `${explorer}/address/${targetAddr}`;
+        } else {
+            linkAddr.textContent = 'Syncing...';
+            linkAddr.href = '#';
+        }
+    }
+
+    const isDeployed = Boolean(soloVaultState.deployedAddress);
+    if (badgeState) {
+        if (isDeployed) {
+            badgeState.textContent = 'Deployed ✓';
+            badgeState.className = 'px-1.5 py-0.5 rounded bg-neon-green/15 text-neon-green border border-neon-green/35 font-bold';
+        } else {
+            badgeState.textContent = 'Not Deployed (Deploys on Brew)';
+            badgeState.className = 'px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 font-bold';
+        }
+    }
+
+    let tankAddr = null;
+    try {
+        if (typeof getOrCreateSessionWallet === 'function') {
+            const sw = getOrCreateSessionWallet();
+            tankAddr = sw && sw.address ? sw.address : null;
+        }
+    } catch (_) {}
+    const tankMatched = Boolean(
+        isDeployed &&
+        soloVaultState.submitter &&
+        tankAddr &&
+        soloVaultState.submitter.toLowerCase() === tankAddr.toLowerCase()
+    );
+
+    if (badgeTank) {
+        if (isDeployed && tankMatched) {
+            badgeTank.textContent = 'Gas Tank Linked ✓';
+            badgeTank.className = 'px-1.5 py-0.5 rounded bg-neon-green/15 text-neon-green border border-neon-green/35';
+        } else if (isDeployed) {
+            badgeTank.textContent = 'Gas Tank Unlinked';
+            badgeTank.className = 'px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35';
+        } else {
+            badgeTank.textContent = 'Gas Tank auto-linked on deploy';
+            badgeTank.className = 'px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan border border-neon-cyan/30';
+        }
+    }
+
+    if (btnDeploy) {
+        if (!isDeployed) {
+            btnDeploy.classList.remove('hidden');
+        } else {
+            btnDeploy.classList.add('hidden');
+        }
+    }
+    if (btnLink) {
+        if (isDeployed && !tankMatched && tankAddr) {
+            btnLink.classList.remove('hidden');
+        } else {
+            btnLink.classList.add('hidden');
+        }
+    }
+}
+
+async function deploySoloVaultNow() {
+    const btn = document.getElementById('btnDeploySoloVaultNow');
+    const origHtml = btn ? btn.innerHTML : '';
+    try {
+        if (!getSoloVaultFactoryAddress()) {
+            alert('SoloMinerVaultFactory is not configured on this network yet.');
+            return;
+        }
+        if (!userAddress || !userAddress.startsWith('0x') || (!signer && !(activeWalletType === 'smart_wallet' && coinbaseSmartProvider))) {
+            if (typeof openWalletModal === 'function') openWalletModal();
+            return;
+        }
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-wait');
+            btn.innerHTML = `<span class="animate-spin inline-block mr-1">⌛</span>Deploying...`;
+        }
+        const ready = await ensureSoloVaultReadyForSubmit();
+        if (typeof syncOnChainState === 'function') await syncOnChainState(true);
+        updateSoloVaultUI();
+        if (ready && ready.useVault && ready.vaultAddress) {
+            alert(`🛡️ SoloMinerVault deployed!\n\nVault Address: ${ready.vaultAddress}\n\nYour Gas Tank is linked as the authorized submitter for zero-popup Auto-Pilot.`);
+        }
+    } catch (err) {
+        const msg = err.reason || err.shortMessage || err.message || 'Vault deploy cancelled or failed';
+        if (typeof logTerminal === 'function') logTerminal(`⚠️ [SOLO VAULT DEPLOY] ${msg}`);
+        alert(`Solo Vault Deploy: ${msg}`);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-70', 'cursor-wait');
+            btn.innerHTML = origHtml || '⚡ Deploy Vault Now';
+        }
+        updateSoloVaultUI();
+    }
+}
+
+async function syncSoloVaultGasTank() {
+    const btn = document.getElementById('btnLinkSoloVaultTank');
+    const origHtml = btn ? btn.innerHTML : '';
+    try {
+        await syncSoloVaultState(true);
+        if (!soloVaultState.deployedAddress) {
+            return deploySoloVaultNow();
+        }
+        const sw = getOrCreateSessionWallet();
+        if (!sw || !sw.address) {
+            throw new Error('Could not initialize local Gas Tank wallet.');
+        }
+        const vaultAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_ABI) || SOLO_VAULT_ABI;
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-wait');
+            btn.innerHTML = `<span class="animate-spin inline-block mr-1">⌛</span>Linking...`;
+        }
+        logTerminal(`⛽ [SOLO VAULT] Authorizing Gas Tank ${sw.address.slice(0, 6)}...${sw.address.slice(-4)} on vault ${soloVaultState.deployedAddress.slice(0, 6)}...`);
+        if (activeWalletType === 'smart_wallet' && coinbaseSmartProvider) {
+            const vIface = new ethers.Interface(vaultAbi);
+            const data = vIface.encodeFunctionData("setSubmitter", [sw.address]);
+            const chainHex = '0x' + BASE_SEPOLIA_CHAIN_ID.toString(16);
+            const paymasterUrl = window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.paymasterRpcUrl;
+            const paramsObj = {
+                version: '1.0',
+                chainId: chainHex,
+                from: userAddress,
+                calls: [{ to: soloVaultState.deployedAddress, value: '0x0', data }]
+            };
+            if (paymasterUrl) paramsObj.capabilities = { paymasterService: { url: paymasterUrl } };
+            await coinbaseSmartProvider.request({ method: 'wallet_sendCalls', params: [paramsObj] }).catch(async (pmErr) => {
+                if (classifySmartWalletCallError(pmErr) === 'rejected') throw pmErr;
+                if (!paymasterUrl) throw pmErr;
+                delete paramsObj.capabilities;
+                return coinbaseSmartProvider.request({ method: 'wallet_sendCalls', params: [paramsObj] });
+            });
+            for (let i = 0; i < 15; i++) {
+                await new Promise(r => setTimeout(r, 1500));
+                await syncSoloVaultState(true);
+                if (soloVaultState.submitter && soloVaultState.submitter.toLowerCase() === sw.address.toLowerCase()) break;
+            }
+        } else if (signer) {
+            const vaultWithSigner = new ethers.Contract(soloVaultState.deployedAddress, vaultAbi, signer);
+            const tx = await vaultWithSigner.setSubmitter(sw.address);
+            logTerminal(`⏳ [SOLO VAULT TX] Link Gas Tank Hash: ${tx.hash}`);
+            if (typeof waitForReceiptSafe === 'function') {
+                await waitForReceiptSafe(tx.hash, 45000);
+            } else {
+                await tx.wait();
+            }
+            await syncSoloVaultState(true);
+        } else {
+            throw new Error('Connect your wallet to update the vault submitter.');
+        }
+        updateSoloVaultUI();
+        logTerminal(`✅ [SOLO VAULT] Gas Tank ${sw.address.slice(0, 6)}...${sw.address.slice(-4)} linked as authorized submitter!`);
+    } catch (err) {
+        const msg = err.reason || err.shortMessage || err.message || 'Link Gas Tank cancelled or failed';
+        if (typeof logTerminal === 'function') logTerminal(`⚠️ [SOLO VAULT LINK] ${msg}`);
+        alert(`Link Gas Tank: ${msg}`);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-70', 'cursor-wait');
+            btn.innerHTML = origHtml || '⛽ Link Gas Tank';
+        }
+        updateSoloVaultUI();
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.deploySoloVaultNow = deploySoloVaultNow;
+    window.syncSoloVaultGasTank = syncSoloVaultGasTank;
+    window.updateSoloVaultUI = updateSoloVaultUI;
 }
 
 // Consensus Epoch State (3-Minute Sandbox Epochs; 8-Hour on Mainnet)
@@ -3108,6 +3497,7 @@ async function disconnectWallet(keepModalOpen = false) {
     }
     lastLedgerSyncedRound = null;
     lastLedgerSyncedClosedRounds = null;
+    if (typeof resetSoloVaultState === 'function') resetSoloVaultState();
     if (isMiningActive || isMiningDesired || (workers && workers.length > 0)) {
         stopMining(true);
     }
@@ -3232,7 +3622,7 @@ function bindActiveProviderListeners(rawProvider) {
                 localStorage.removeItem('xbux_last_submitted_round');
                 lastLedgerSyncedRound = null;
                 lastLedgerSyncedClosedRounds = null;
-                // ARGON INVARIANT: Invalidate KMV buffer & recent solutions only when switching to a DIFFERENT recipient address
+                if (typeof resetSoloVaultState === 'function') resetSoloVaultState();
                 kmvBuffer = [];
                 localStorage.removeItem('xbux_kmv_buffer');
                 renderKmvTable();
@@ -3652,7 +4042,7 @@ let lastGraceRefreshRound = -1;
 const lastNonSoloLedgerEntriesByAccount = {};
 
 // High-efficiency Multicall3 batch sync: collapses 15+ individual RPC calls into 1 atomic request
-async function fetchViaMulticall3(activeAddr, targetRound) {
+async function fetchViaMulticall3(activeAddr, targetRound, weightAddr = activeAddr) {
     const config = window.BASE_SEPOLIA_CONFIG || {};
     const mcAddress = config.multicall3Address;
     const tokenAddress = config.tokenAddress;
@@ -3684,9 +4074,10 @@ async function fetchViaMulticall3(activeAddr, targetRound) {
         ];
 
         if (activeAddr && activeAddr.startsWith('0x') && activeAddr.length === 42 && activeAddr !== '0x0000000000000000000000000000000000000001') {
+            const safeWeightAddr = (weightAddr && weightAddr.startsWith('0x') && weightAddr.length === 42) ? weightAddr : activeAddr;
             callList.push(
                 { name: 'balanceOf', target: tokenAddress, allowFailure: true, callData: iface.encodeFunctionData("balanceOf", [activeAddr]) },
-                { name: 'weightOf', target: tokenAddress, allowFailure: true, callData: iface.encodeFunctionData("weightOf", [rParam, activeAddr]) }
+                { name: 'weightOf', target: tokenAddress, allowFailure: true, callData: iface.encodeFunctionData("weightOf", [rParam, safeWeightAddr]) }
             );
         }
 
@@ -3722,8 +4113,13 @@ async function syncOnChainState(force = false) {
             ? userAddress
             : '0x0000000000000000000000000000000000000001';
 
+        if (typeof syncSoloVaultState === 'function') {
+            await syncSoloVaultState(false).catch(() => null);
+        }
+        const activeSoloWeightAddr = (typeof getActiveSoloRecipient === 'function') ? getActiveSoloRecipient() : activeAddr;
+
         // 1. Try atomic Multicall3 batch query first (1 single RPC round-trip)
-        let mcData = await fetchViaMulticall3(activeAddr, currentEpochRound);
+        let mcData = await fetchViaMulticall3(activeAddr, currentEpochRound, activeSoloWeightAddr);
         contract = getViewContract() || contract;
 
         let r, genesis, closed;
@@ -3732,7 +4128,7 @@ async function syncOnChainState(force = false) {
             genesis = Number(mcData.genesis);
             // If the active round advanced, re-query seed and weight for the new active round
             if (currentEpochRound !== null && currentEpochRound !== undefined && r !== currentEpochRound) {
-                const refreshed = await fetchViaMulticall3(activeAddr, r);
+                const refreshed = await fetchViaMulticall3(activeAddr, r, activeSoloWeightAddr);
                 contract = getViewContract() || contract;
                 if (refreshed) {
                     mcData = refreshed;
@@ -3852,7 +4248,7 @@ async function syncOnChainState(force = false) {
             } else {
                 const [b, w] = await withRpcTimeout(Promise.all([
                     contract.balanceOf(userAddress),
-                    contract.weightOf(r, userAddress)
+                    contract.weightOf(r, activeSoloWeightAddr)
                 ]), RPC_VIEW_TIMEOUT_MS, 'balanceOf/weightOf');
                 bal = b;
                 weight = w;
@@ -4110,13 +4506,20 @@ async function getUnclaimedClosedRoundsForUser(maxScan = 15) {
 
     let newlyResolved = false;
     const claimable = [];
+    const soloVaultAddr = (typeof soloVaultState !== 'undefined' && soloVaultState && soloVaultState.deployedAddress) ? soloVaultState.deployedAddress : null;
     await Promise.all(candidates.map(async (r) => {
         try {
-            const [weight, isClaimed] = await Promise.all([
+            const queries = [
                 contract.weightOf(r, userAddress),
                 contract.claimed(r, userAddress)
-            ]);
-            if (weight > 0n && !isClaimed) {
+            ];
+            if (soloVaultAddr) {
+                queries.push(contract.weightOf(r, soloVaultAddr), contract.claimed(r, soloVaultAddr));
+            }
+            const res = await Promise.all(queries);
+            const eoaClaimable = (res[0] > 0n && !res[1]);
+            const vaultClaimable = soloVaultAddr && (res[2] > 0n && !res[3]);
+            if (eoaClaimable || vaultClaimable) {
                 claimable.push(r);
             } else {
                 resolvedSet.add(r);
@@ -5194,6 +5597,9 @@ async function claimRounds(rounds, triggerBtn = null) {
         }
 
         // 2. Pre-flight verification for multi-round batches & single round clicks to eliminate reverts (SpaceBucksToken.sol:506)
+        const soloVaultAddrForClaim = (typeof soloVaultState !== 'undefined' && soloVaultState && soloVaultState.deployedAddress) ? soloVaultState.deployedAddress : null;
+        let vaultClaimRounds = [];
+        let eoaClaimRounds = [];
         if (cleanRounds.length >= 1 && readOnly && userAddress) {
             try {
                 const verifiedRounds = [];
@@ -5205,17 +5611,26 @@ async function claimRounds(rounds, triggerBtn = null) {
                 await withRpcTimeout(
                     Promise.all(cleanRounds.map(async (r) => {
                         try {
-                            const [isCl, w] = await Promise.all([
+                            const queries = [
                                 readOnly.claimed(r, userAddress),
                                 readOnly.weightOf(r, userAddress)
-                            ]);
-                            if (!isCl && w > 0n) {
+                            ];
+                            if (soloVaultAddrForClaim) {
+                                queries.push(readOnly.claimed(r, soloVaultAddrForClaim), readOnly.weightOf(r, soloVaultAddrForClaim));
+                            }
+                            const res = await Promise.all(queries);
+                            const eoaUnclaimed = (!res[0] && res[1] > 0n);
+                            const vaultUnclaimed = soloVaultAddrForClaim && (!res[2] && res[3] > 0n);
+                            if (vaultUnclaimed) vaultClaimRounds.push(r);
+                            if (eoaUnclaimed) eoaClaimRounds.push(r);
+                            if (eoaUnclaimed || vaultUnclaimed) {
                                 verifiedRounds.push(r);
                             } else {
                                 resolvedSet.add(r);
                             }
                         } catch (_) {
                             verifiedRounds.push(r); // Retain on query error to allow execution
+                            eoaClaimRounds.push(r);
                         }
                     })),
                     8000,
@@ -5227,6 +5642,8 @@ async function claimRounds(rounds, triggerBtn = null) {
                 } catch (_) {}
 
                 cleanRounds = Array.from(new Set(verifiedRounds)).sort((a, b) => a - b);
+                vaultClaimRounds = Array.from(new Set(vaultClaimRounds)).sort((a, b) => a - b);
+                eoaClaimRounds = Array.from(new Set(eoaClaimRounds)).sort((a, b) => a - b);
                 if (cleanRounds.length === 0) {
                     logTerminal(`ℹ️ [CLAIM] Selected round(s) have already been claimed on-chain or have no submitted work.`);
                     alert(`ℹ️ Notice: Selected round(s) have already been claimed on Base Sepolia.`);
@@ -5237,6 +5654,8 @@ async function claimRounds(rounds, triggerBtn = null) {
             } catch (filterErr) {
                 console.warn("[CLAIM BATCH] Pre-flight verification notice:", filterErr);
             }
+        } else {
+            eoaClaimRounds = [...cleanRounds];
         }
 
         // 3. 0ms Tactile Feedback & Atomic Mutex Engagement
@@ -5264,10 +5683,91 @@ async function claimRounds(rounds, triggerBtn = null) {
         const paymasterUrl = window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.paymasterRpcUrl;
         logTerminal(`⏳ [CLAIM] Initiating reward claim for round(s): ${cleanRounds.join(', ')}...`);
 
-        const batch = cleanRounds.slice(0, 100);
+        const batch = (eoaClaimRounds.length > 0 ? eoaClaimRounds : cleanRounds).slice(0, 100);
+        const vaultBatch = vaultClaimRounds.slice(0, 100);
         let txHash = null;
         let receipt = null;
 
+        // 3a. Claim SoloMinerVault rounds via vault.claimAndForward(rounds)
+        if (vaultBatch.length > 0 && soloVaultAddrForClaim) {
+            const vaultAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_ABI) || SOLO_VAULT_ABI;
+            logTerminal(`🛡️ [SOLO VAULT CLAIM] Forwarding rewards for round(s) ${vaultBatch.join(', ')} from vault ${soloVaultAddrForClaim.slice(0, 6)}...${soloVaultAddrForClaim.slice(-4)}...`);
+            let vaultTxHash = null;
+            let vaultReceipt = null;
+            if (activeWalletType === 'smart_wallet' && coinbaseSmartProvider) {
+                const vIface = new ethers.Interface(vaultAbi);
+                const vData = vIface.encodeFunctionData("claimAndForward", [vaultBatch]);
+                const chainHex = '0x' + BASE_SEPOLIA_CHAIN_ID.toString(16);
+                const paramsObj = {
+                    version: '1.0',
+                    chainId: chainHex,
+                    from: userAddress,
+                    calls: [{ to: soloVaultAddrForClaim, value: '0x0', data: vData }]
+                };
+                if (paymasterUrl) {
+                    paramsObj.capabilities = { paymasterService: { url: paymasterUrl } };
+                }
+                const sendRes = await coinbaseSmartProvider.request({
+                    method: 'wallet_sendCalls',
+                    params: [paramsObj]
+                }).catch(async (pmErr) => {
+                    if (classifySmartWalletCallError(pmErr) === 'rejected') throw pmErr;
+                    if (!paymasterUrl) throw pmErr;
+                    delete paramsObj.capabilities;
+                    return coinbaseSmartProvider.request({ method: 'wallet_sendCalls', params: [paramsObj] });
+                });
+                vaultTxHash = typeof sendRes === 'string' ? sendRes : (sendRes.id || sendRes[0] || 'sponsored');
+            } else {
+                const sw = getOrCreateSessionWallet();
+                const sessionBal = await fetchSafeBalanceWithMultiRpc(sw.address);
+                const isTankAuthorized = Boolean(
+                    soloVaultState &&
+                    soloVaultState.submitter &&
+                    sw && sw.address &&
+                    soloVaultState.submitter.toLowerCase() === sw.address.toLowerCase()
+                );
+                if (isTankAuthorized && sessionBal >= ethers.parseEther("0.000015")) {
+                    const vaultClaimRes = await withGasTankLock('vaultClaimAndForward', async () => {
+                        const curSw = getOrCreateSessionWallet();
+                        const vaultWithSession = new ethers.Contract(soloVaultAddrForClaim, vaultAbi, curSw);
+                        const dynGasLimit = BigInt(Math.min(3000000, 400000 + Math.max(0, vaultBatch.length - 1) * 120000));
+                        const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
+                        const vTx = await vaultWithSession.claimAndForward(vaultBatch, { nonce: nextNonce, gasLimit: dynGasLimit });
+                        logTerminal(`⏳ [TX BROADCAST] Vault Claim Hash: ${vTx.hash}`);
+                        logTerminal(`🔗 View on Basescan: ${getActiveExplorerUrl()}/tx/${vTx.hash}`);
+                        const vRec = await waitForReceiptSafe(vTx.hash, 45000);
+                        return { hash: vTx.hash, receipt: vRec };
+                    });
+                    vaultTxHash = vaultClaimRes.hash;
+                    vaultReceipt = vaultClaimRes.receipt;
+                } else {
+                    const vaultWithSigner = new ethers.Contract(soloVaultAddrForClaim, vaultAbi, signer);
+                    const vTx = await vaultWithSigner.claimAndForward(vaultBatch);
+                    vaultTxHash = vTx.hash;
+                    if (vaultTxHash) {
+                        logTerminal(`⏳ [TX BROADCAST] Vault Claim Hash: ${vaultTxHash}`);
+                        logTerminal(`🔗 View on Basescan: ${getActiveExplorerUrl()}/tx/${vaultTxHash}`);
+                        vaultReceipt = await waitForReceiptSafe(vaultTxHash, 45000);
+                    }
+                }
+            }
+            if (!vaultReceipt && vaultTxHash && readOnly) {
+                const confirmedVault = await withRpcTimeout(readOnly.claimed(vaultBatch[0], soloVaultAddrForClaim), 5000, 'verifyVaultClaimed').catch(() => false);
+                if (!confirmedVault && eoaClaimRounds.length === 0 && activeWalletType !== 'smart_wallet') {
+                    throw new Error("SoloMinerVault claim confirmation timed out after 45s. Please retry.");
+                }
+            }
+            if (vaultReceipt && vaultReceipt.status === 0) {
+                throw new Error("SoloMinerVault claimAndForward reverted on-chain");
+            }
+            txHash = vaultTxHash;
+            receipt = vaultReceipt;
+        }
+
+        // 3b. Legacy EOA rounds (direct SpaceBuxToken claim / claimBatch)
+        if (eoaClaimRounds.length === 0 && txHash) {
+            // Skip legacy EOA block — all rounds were claimed from SoloMinerVault above
+        } else {
         // Try sponsored route via EIP-5792 if Smart Wallet + Paymaster active
         if (activeWalletType === 'smart_wallet' && coinbaseSmartProvider && paymasterUrl) {
             logTerminal(`⚡ [SPONSOR] Routing claim via Coinbase Paymaster (Zero Gas)...`);
@@ -5351,23 +5851,28 @@ async function claimRounds(rounds, triggerBtn = null) {
                 const maxTankAttempts = Math.min(3, (Array.isArray(BASE_SEPOLIA_RPC_POOL) ? BASE_SEPOLIA_RPC_POOL.length : 1));
                 for (let attempt = 0; attempt < maxTankAttempts && !txHash; attempt++) {
                     try {
-                        const curSw = getOrCreateSessionWallet();
-                        const curTokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
-                        logTerminal(`⛽ [GAS TANK] Broadcasting claim via Gas Tank (${curSw.address.slice(0, 6)}...${curSw.address.slice(-4)})${attempt > 0 ? ` (RPC retry #${attempt + 1})` : ''}...`);
-                        if (batch.length === 1) {
-                            tx = await withRpcTimeout(
-                                curTokenWithSession["claim(uint256,address)"](batch[0], userAddress, { gasLimit: dynGasLimit }),
-                                15000,
-                                'claim tx'
-                            );
-                        } else {
-                            tx = await withRpcTimeout(
-                                curTokenWithSession.claimBatch(batch, userAddress, { gasLimit: dynGasLimit }),
-                                15000,
-                                'claimBatch tx'
-                            );
-                        }
+                        const claimTxRes = await withGasTankLock('eoaClaim', async () => {
+                            const curSw = getOrCreateSessionWallet();
+                            const curTokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
+                            const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
+                            logTerminal(`⛽ [GAS TANK] Broadcasting claim via Gas Tank (${curSw.address.slice(0, 6)}...${curSw.address.slice(-4)})${attempt > 0 ? ` (retry #${attempt + 1})` : ''}...`);
+                            const sentTx = batch.length === 1
+                                ? await withRpcTimeout(
+                                    curTokenWithSession["claim(uint256,address)"](batch[0], userAddress, { nonce: nextNonce, gasLimit: dynGasLimit }),
+                                    15000,
+                                    'claim tx'
+                                )
+                                : await withRpcTimeout(
+                                    curTokenWithSession.claimBatch(batch, userAddress, { nonce: nextNonce, gasLimit: dynGasLimit }),
+                                    15000,
+                                    'claimBatch tx'
+                                );
+                            const rec = await waitForReceiptSafe(sentTx.hash, 45000);
+                            return { tx: sentTx, receipt: rec };
+                        });
+                        tx = claimTxRes.tx;
                         txHash = tx.hash;
+                        receipt = claimTxRes.receipt;
                     } catch (broadcastErr) {
                         console.warn(`[CLAIM BROADCAST] Attempt ${attempt + 1} failed:`, broadcastErr);
                         if (attempt < maxTankAttempts - 1) {
@@ -5427,6 +5932,7 @@ async function claimRounds(rounds, triggerBtn = null) {
                 throw new Error("Transaction broadcast confirmation timed out after 45s across multi-RPC pool. Please check network and tap to retry.");
             }
         }
+        }
 
         if (receipt && receipt.status === 0) {
             throw new Error("Transaction reverted on-chain");
@@ -5453,7 +5959,8 @@ async function claimRounds(rounds, triggerBtn = null) {
                 rewardAmt = immutableClaimedCache[r].amount;
             } else if (ledgerContract && typeof ledgerContract.previewReward === 'function') {
                 try {
-                    const prev = await withRpcTimeout(ledgerContract.previewReward(r, userAddress), 3000, 'claim previewReward');
+                    const previewTarget = vaultClaimRounds.includes(r) && soloVaultAddrForClaim ? soloVaultAddrForClaim : userAddress;
+                    const prev = await withRpcTimeout(ledgerContract.previewReward(r, previewTarget), 3000, 'claim previewReward');
                     rewardAmt = parseFloat(ethers.formatUnits((prev.routineReward ?? prev[0]) + (prev.motherlodeReward ?? prev[1]), 18));
                 } catch (_) {}
             }
@@ -5521,6 +6028,15 @@ function getOrCreateSessionWallet() {
         sessionWalletInstance = new ethers.Wallet(pk, readProvider);
     }
     return sessionWalletInstance;
+}
+
+// FIFO mutex serializing all Gas Tank transactions so autoPokeSeed, autoSubmit, manual submit,
+// and claims never race on the same pending nonce ("replacement fee too low" collision).
+let _gasTankTxQueue = Promise.resolve();
+function withGasTankLock(label, fn) {
+    const run = _gasTankTxQueue.then(() => fn());
+    _gasTankTxQueue = run.catch(() => {});
+    return run;
 }
 
 function syncAutoPilotGroupUI(autoSubmitEnabled, autoClaimEnabled) {
@@ -6545,26 +7061,30 @@ async function autoPokeSeedIfNeeded(round, triggerType = 'auto') {
             const maxPokeAttempts = Math.min(3, (Array.isArray(BASE_SEPOLIA_RPC_POOL) ? BASE_SEPOLIA_RPC_POOL.length : 1));
             for (let attempt = 0; attempt < maxPokeAttempts && !seededSuccess; attempt++) {
                 try {
-                    const curSw = getOrCreateSessionWallet();
-                    logTerminal(`🌱 [AUTO-POKE] Round #${round} seed uninitialized. Poking on-chain entropy via Gas Tank${attempt > 0 ? ` (RPC retry #${attempt + 1})` : ''}...`);
-                    const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
-                    // Explicitly sync next pending nonce to prevent duplicate nonce collisions
-                    const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
+                    const pokeResult = await withGasTankLock('pokeSeed', async () => {
+                        const curSw = getOrCreateSessionWallet();
+                        logTerminal(`🌱 [AUTO-POKE] Round #${round} seed uninitialized. Poking on-chain entropy via Gas Tank${attempt > 0 ? ` (RPC retry #${attempt + 1})` : ''}...`);
+                        const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
+                        // Explicitly sync next pending nonce inside FIFO lock to prevent duplicate nonce collisions
+                        const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
 
-                    // Compute safety gas buffer to prevent Out-Of-Gas errors during multi-round catchup
-                    let safeGasLimit = 600000n;
-                    try {
-                        const est = await tokenWithSession.pokeSeed.estimateGas();
-                        safeGasLimit = (est * 140n) / 100n;
-                        if (safeGasLimit < 500000n && est > 80000n) safeGasLimit = 550000n;
-                    } catch (estErr) {
-                        console.warn("Gas estimate warning for pokeSeed, using safe floor 600k:", estErr);
-                        safeGasLimit = 600000n;
-                    }
+                        // Compute safety gas buffer to prevent Out-Of-Gas errors during multi-round catchup
+                        let safeGasLimit = 600000n;
+                        try {
+                            const est = await tokenWithSession.pokeSeed.estimateGas();
+                            safeGasLimit = (est * 140n) / 100n;
+                            if (safeGasLimit < 500000n && est > 80000n) safeGasLimit = 550000n;
+                        } catch (estErr) {
+                            console.warn("Gas estimate warning for pokeSeed, using safe floor 600k:", estErr);
+                            safeGasLimit = 600000n;
+                        }
 
-                    const tx = await tokenWithSession.pokeSeed({ nonce: nextNonce, gasLimit: safeGasLimit });
-                    logTerminal(`⏳ [TX BROADCAST] Gas Tank seed broadcast: ${tx.hash.slice(0, 10)}... (Nonce #${nextNonce}, GasLimit: ${safeGasLimit})`);
-                    const receipt = await tx.wait();
+                        const sentTx = await tokenWithSession.pokeSeed({ nonce: nextNonce, gasLimit: safeGasLimit });
+                        logTerminal(`⏳ [TX BROADCAST] Gas Tank seed broadcast: ${sentTx.hash.slice(0, 10)}... (Nonce #${nextNonce}, GasLimit: ${safeGasLimit})`);
+                        const sentReceipt = await sentTx.wait();
+                        return { curSw, tokenWithSession, tx: sentTx, receipt: sentReceipt };
+                    });
+                    const { curSw, tokenWithSession, tx, receipt } = pokeResult;
                     logTerminal(`✅ [AUTO-POKE CONFIRMED] Round #${round} seed transaction confirmed! Block #${receipt.blockNumber} (Gas Used: ${receipt.gasUsed})`);
                     seededSuccess = true;
                     pokeFailureCount = 0;
@@ -6596,8 +7116,13 @@ async function autoPokeSeedIfNeeded(round, triggerType = 'auto') {
                             try {
                                 const tokenBal = await tokenWithSession.balanceOf(curSw.address);
                                 if (tokenBal > 0n) {
-                                    const sweepTx = await tokenWithSession.transfer(userAddress, tokenBal);
-                                    await sweepTx.wait();
+                                    await withGasTankLock('sweepSparkBounty', async () => {
+                                        const sweepSw = getOrCreateSessionWallet();
+                                        const sweepToken = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, sweepSw);
+                                        const sweepNonce = await sweepSw.provider.getTransactionCount(sweepSw.address, "pending");
+                                        const sweepTx = await sweepToken.transfer(userAddress, tokenBal, { nonce: sweepNonce });
+                                        await sweepTx.wait();
+                                    });
                                     logTerminal(`🎁 [SPARK BOUNTY] ~${parseFloat(ethers.formatUnits(tokenBal, 18)).toFixed(2)} $XBUX auto-transferred directly to your ${getActiveWalletDisplayName()}!`);
                                     await syncOnChainState();
                                     await updateFeeBufferUI();
@@ -6975,6 +7500,19 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
 
             const tokenAddr = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
             const readOnly = getLiveReadOnlyContract();
+            if (typeof syncSoloVaultState === 'function') {
+                await syncSoloVaultState(false).catch(() => null);
+            }
+            const soloRecipient = (typeof getActiveSoloRecipient === 'function') ? getActiveSoloRecipient() : userAddress;
+            const useSoloVault = Boolean(
+                typeof getSoloVaultFactoryAddress === 'function' &&
+                getSoloVaultFactoryAddress() &&
+                soloVaultState &&
+                soloVaultState.predictedAddress &&
+                soloRecipient &&
+                soloRecipient.toLowerCase() === soloVaultState.predictedAddress.toLowerCase()
+            );
+            const soloVaultAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_ABI) || (typeof SOLO_VAULT_ABI !== 'undefined' ? SOLO_VAULT_ABI : null);
 
             if (readOnly) {
                 const currentSeed = await readOnly.seed(targetRound);
@@ -6984,13 +7522,26 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
 
                 // Pre-flight staticCall simulation to verify Wagner collision integrity before on-chain dispatch
                 try {
-                    await readOnly["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
-                        targetRound,
-                        userAddress,
-                        nonces,
-                        solutions,
-                        { from: userAddress }
-                    );
+                    if (useSoloVault && soloVaultState.deployedAddress && soloVaultAbi) {
+                        const vaultReadOnly = new ethers.Contract(soloVaultState.deployedAddress, soloVaultAbi, getReadOnlyRpcProvider());
+                        await vaultReadOnly.submitWork.staticCall(targetRound, nonces, solutions, { from: userAddress });
+                    } else if (useSoloVault) {
+                        await readOnly["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
+                            targetRound,
+                            soloRecipient,
+                            nonces,
+                            solutions,
+                            { from: soloRecipient }
+                        );
+                    } else {
+                        await readOnly["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
+                            targetRound,
+                            userAddress,
+                            nonces,
+                            solutions,
+                            { from: userAddress }
+                        );
+                    }
                 } catch (simErr) {
                     console.warn("[AUTO-PILOT] Pre-flight verification failed:", simErr);
                     const reason = simErr.reason || simErr.message || "";
@@ -7029,25 +7580,47 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
                 const bal = await fetchSafeBalanceWithMultiRpc(sw.address);
                 const codeKind = await getRecipientCodeKind(userAddress);
                 const isDeployedContract = codeKind === 'contract';
+                const canGasTankVault = Boolean(
+                    useSoloVault &&
+                    soloVaultState.deployedAddress &&
+                    soloVaultAbi &&
+                    soloVaultState.submitter &&
+                    sw && sw.address &&
+                    soloVaultState.submitter.toLowerCase() === sw.address.toLowerCase()
+                );
 
-                // 1. Try Gas Tank first if funded (>= 0.000003 ETH) AND recipient has no deployed code (per SpaceBucksToken.sol)
-                if (bal >= ethers.parseEther("0.000003") && !isDeployedContract) {
+                // 1. Try Gas Tank first if funded (>= 0.000003 ETH)
+                //    - With SoloMinerVault: requires vault deployed AND Gas Tank authorized as `submitter`.
+                //    - Legacy EOA mode: requires recipient has no deployed code (per SpaceBucksToken.sol).
+                if (bal >= ethers.parseEther("0.000003") && (useSoloVault ? canGasTankVault : !isDeployedContract)) {
                     const maxTankAttempts = Math.min(3, (Array.isArray(BASE_SEPOLIA_RPC_POOL) ? BASE_SEPOLIA_RPC_POOL.length : 1));
                     for (let attempt = 0; attempt < maxTankAttempts && !submitted; attempt++) {
                         try {
-                            const curSw = getOrCreateSessionWallet();
-                            logTerminal(`⛽ [AUTO-PILOT] Broadcasting via Gas Tank (${curSw.address.slice(0, 6)}...${curSw.address.slice(-4)})${attempt > 0 ? ` (RPC retry #${attempt + 1})` : ''}...`);
-                            const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
-                            const tx = await tokenWithSession["submitWork(uint256,address,uint256[8],bytes[8])"](
-                                targetRound,
-                                userAddress,
-                                nonces,
-                                solutions,
-                                { gasLimit: 480000 }
-                            );
-                            logTerminal(`⏳ [BROADCAST] Tx: ${tx.hash}`);
-                            const receipt = await waitForReceiptSafe(tx.hash, 25000);
-                            logTerminal(`✅ [AUTO-SUBMIT CONFIRMED] Block #${receipt ? receipt.blockNumber : 'confirmed'} (Gas: ${receipt ? receipt.gasUsed : '160k'}). 8 KMV proofs locked! Recipient: ${userAddress.slice(0, 6)}...${userAddress.slice(-4)}.`);
+                            const autoRes = await withGasTankLock('autoSubmitWork', async () => {
+                                const curSw = getOrCreateSessionWallet();
+                                const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
+                                let sentTx;
+                                if (useSoloVault && soloVaultState.deployedAddress) {
+                                    logTerminal(`🛡️ [AUTO-PILOT VAULT] Broadcasting via Gas Tank to SoloMinerVault (${soloVaultState.deployedAddress.slice(0, 6)}...${soloVaultState.deployedAddress.slice(-4)})${attempt > 0 ? ` (retry #${attempt + 1})` : ''} (Nonce #${nextNonce})...`);
+                                    const vaultWithSession = new ethers.Contract(soloVaultState.deployedAddress, soloVaultAbi, curSw);
+                                    sentTx = await vaultWithSession.submitWork(targetRound, nonces, solutions, { nonce: nextNonce, gasLimit: 560000 });
+                                } else {
+                                    logTerminal(`⛽ [AUTO-PILOT] Broadcasting via Gas Tank (${curSw.address.slice(0, 6)}...${curSw.address.slice(-4)})${attempt > 0 ? ` (retry #${attempt + 1})` : ''} (Nonce #${nextNonce})...`);
+                                    const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
+                                    sentTx = await tokenWithSession["submitWork(uint256,address,uint256[8],bytes[8])"](
+                                        targetRound,
+                                        userAddress,
+                                        nonces,
+                                        solutions,
+                                        { nonce: nextNonce, gasLimit: 480000 }
+                                    );
+                                }
+                                logTerminal(`⏳ [BROADCAST] Tx: ${sentTx.hash}`);
+                                const sentReceipt = await waitForReceiptSafe(sentTx.hash, 25000);
+                                return { tx: sentTx, receipt: sentReceipt };
+                            });
+                            const { tx, receipt } = autoRes;
+                            logTerminal(`✅ [AUTO-SUBMIT CONFIRMED] Block #${receipt ? receipt.blockNumber : 'confirmed'} (Gas: ${receipt ? receipt.gasUsed : '160k'}). 8 KMV proofs locked! Recipient: ${soloRecipient.slice(0, 6)}...${soloRecipient.slice(-4)}.`);
                             if (receipt) inspectAndRecordSparkBountyFromReceipt(receipt, tx.hash);
                             submitted = true;
                             clearPendingTransitSubmission();
@@ -7068,6 +7641,13 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
                                     setTransitBannerFeedback('failed', targetRound, errMsg);
                                 }
                                 return;
+                            }
+                            const lowerErr = errMsg.toLowerCase();
+                            const isNonceIssue = lowerErr.includes('replacement fee too low') || lowerErr.includes('nonce too low') || lowerErr.includes('nonce has already been used') || lowerErr.includes('already known');
+                            if (isNonceIssue && attempt + 1 < maxTankAttempts) {
+                                logTerminal(`⚠️ [NONCE SYNC] Gas Tank nonce collision (${errMsg.slice(0, 36)}...). Waiting for pending tx & retrying with fresh nonce...`);
+                                await new Promise(r => setTimeout(r, 1500));
+                                continue;
                             }
                             const isRpcIssue = errMsg.includes('408') || errMsg.includes('timeout') || errMsg.includes('fetch failed') || errMsg.includes('429') || errMsg.includes('503') || errMsg.includes('502') || errMsg.includes('missing response') || errMsg.includes('network');
                             if (isRpcIssue && attempt + 1 < maxTankAttempts) {
@@ -7131,23 +7711,35 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
                     } else if (lastMetaMaskSubmitRound !== targetRound) {
                         lastMetaMaskSubmitRound = targetRound;
                         const pInfo = getProviderDisplayInfo(fallbackProvider);
-                        const tankReason = isDeployedContract
+                        const tankReason = isDeployedContract && !useSoloVault
                             ? (codeKind === 'eip7702' ? 'Gas Tank skipped (EIP-7702 EOA requires direct tx)' : 'Gas Tank skipped (contract address)')
-                            : 'Gas Tank empty';
+                            : (bal >= ethers.parseEther("0.000003") ? 'Gas Tank failed' : 'Gas Tank empty');
                         logTerminal(`${pInfo.icon} [AUTO-SUBMIT] ${tankReason} — requesting ${pInfo.name} signature to submit 8 KMV proofs for Round #${targetRound}...`);
                         logTerminal(`💡 [${pInfo.short.toUpperCase()}] Confirm transaction in ${pInfo.name} (or tap '⚡ SUBMIT ROUND PROOFS (8/8)' in The Roastery if popup was blocked).`);
                         playChime(true);
 
-                        const iface = new ethers.Interface(window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI);
-                        const callData = iface.encodeFunctionData("submitWork(uint256,address,uint256[8],bytes[8])", [
-                            targetRound,
-                            userAddress,
-                            nonces,
-                            solutions
-                        ]);
-                        let gasHex = '0x6ddd0'; // 450,000 safe gas floor for 8x Equi-X verification
+                        let targetTo = tokenAddr;
+                        let callData;
+                        let gasHex = useSoloVault ? '0x88b80' : '0x6ddd0'; // 560k for Vault forward, 450k for direct
+                        if (useSoloVault) {
+                            const vReady = await ensureSoloVaultReadyForSubmit();
+                            if (vReady && vReady.useVault && vReady.vaultAddress && soloVaultAbi) {
+                                targetTo = vReady.vaultAddress;
+                                const vIface = new ethers.Interface(soloVaultAbi);
+                                callData = vIface.encodeFunctionData("submitWork", [targetRound, nonces, solutions]);
+                            }
+                        }
+                        if (!callData) {
+                            const iface = new ethers.Interface(window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI);
+                            callData = iface.encodeFunctionData("submitWork(uint256,address,uint256[8],bytes[8])", [
+                                targetRound,
+                                userAddress,
+                                nonces,
+                                solutions
+                            ]);
+                        }
                         try {
-                            if (readOnly) {
+                            if (readOnly && targetTo === tokenAddr) {
                                 const est = await readOnly["submitWork(uint256,address,uint256[8],bytes[8])"].estimateGas(
                                     targetRound,
                                     userAddress,
@@ -7157,6 +7749,12 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
                                 );
                                 const padded = (est * 135n) / 100n;
                                 const finalGas = padded > 450000n ? padded : 450000n;
+                                gasHex = '0x' + finalGas.toString(16);
+                            } else if (targetTo !== tokenAddr && soloVaultAbi) {
+                                const vRead = new ethers.Contract(targetTo, soloVaultAbi, getReadOnlyRpcProvider());
+                                const est = await vRead.submitWork.estimateGas(targetRound, nonces, solutions, { from: userAddress });
+                                const padded = (est * 135n) / 100n;
+                                const finalGas = padded > 560000n ? padded : 560000n;
                                 gasHex = '0x' + finalGas.toString(16);
                             }
                         } catch (e) {}
@@ -7169,7 +7767,7 @@ async function autoSubmitKmvWork(targetRound, explicitBuffer = null) {
                                 method: 'eth_sendTransaction',
                                 params: [{
                                     from: userAddress,
-                                    to: tokenAddr,
+                                    to: targetTo,
                                     data: callData,
                                     gas: gasHex
                                 }]
@@ -7800,45 +8398,52 @@ async function refreshAccountLedger(isManual = false) {
             if (!tracked.includes(r)) tracked.push(r);
         }
 
-        // On-chain historical discovery: recover past submitted rounds older than 10 rounds if local cache was wiped or on manual refresh
-        if (curRound > 10 && (tracked.length <= 11 || isManual)) {
-            try {
-                const mcAddress = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.multicall3Address) || MULTICALL3_ADDRESS;
-                const tokenAddress = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
-                const mcProvider = getReadOnlyRpcProvider();
-                if (mcAddress && tokenAddress && mcProvider && window.MULTICALL3_ABI) {
-                    const mc = new ethers.Contract(mcAddress, window.MULTICALL3_ABI, mcProvider);
-                    const mcIface = new ethers.Interface(["function weightOf(uint256, address) view returns (uint256)"]);
-                    const targetAddr = ethers.getAddress(userAddress.toLowerCase());
-                    const scanLimit = Math.max(0, curRound - 300);
-                    const candidateRounds = [];
-                    for (let r = curRound; r >= scanLimit; r--) {
-                        if (!tracked.includes(r)) candidateRounds.push(r);
-                    }
-                    for (let i = 0; i < candidateRounds.length; i += 50) {
-                        const batch = candidateRounds.slice(i, i + 50);
-                        const calls = batch.map(r => ({
-                            target: tokenAddress,
-                            allowFailure: true,
-                            callData: mcIface.encodeFunctionData("weightOf", [r, targetAddr])
-                        }));
-                        const results = await withRpcTimeout(mc.aggregate3(calls), 5000, 'multicall3 weightOf batch').catch(() => []);
-                        for (let j = 0; j < results.length; j++) {
-                            if (results[j] && results[j].success) {
-                                try {
-                                    const w = mcIface.decodeFunctionResult("weightOf", results[j].returnData)[0];
-                                    if (w > 0n && !tracked.includes(batch[j])) {
-                                        tracked.push(batch[j]);
+            // Include SoloMinerVault address (if deployed) alongside userAddress in Multicall3 historical discovery
+            const soloVaultAddrForHist = (typeof soloVaultState !== 'undefined' && soloVaultState && soloVaultState.deployedAddress) ? soloVaultState.deployedAddress : null;
+            // On-chain historical discovery: recover past submitted rounds older than 10 rounds if local cache was wiped or on manual refresh
+            if (curRound > 10 && (tracked.length <= 11 || isManual)) {
+                try {
+                    const mcAddress = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.multicall3Address) || MULTICALL3_ADDRESS;
+                    const tokenAddress = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
+                    const mcProvider = getReadOnlyRpcProvider();
+                    if (mcAddress && tokenAddress && mcProvider && window.MULTICALL3_ABI) {
+                        const mc = new ethers.Contract(mcAddress, window.MULTICALL3_ABI, mcProvider);
+                        const mcIface = new ethers.Interface(["function weightOf(uint256, address) view returns (uint256)"]);
+                        const targetAddrs = [ethers.getAddress(userAddress.toLowerCase())];
+                        if (soloVaultAddrForHist && soloVaultAddrForHist.toLowerCase() !== userAddress.toLowerCase()) {
+                            targetAddrs.push(ethers.getAddress(soloVaultAddrForHist.toLowerCase()));
+                        }
+                        const scanLimit = Math.max(0, curRound - 300);
+                        const candidateRounds = [];
+                        for (let r = curRound; r >= scanLimit; r--) {
+                            if (!tracked.includes(r)) candidateRounds.push(r);
+                        }
+                        for (const targetAddr of targetAddrs) {
+                            for (let i = 0; i < candidateRounds.length; i += 50) {
+                                const batch = candidateRounds.slice(i, i + 50);
+                                const calls = batch.map(r => ({
+                                    target: tokenAddress,
+                                    allowFailure: true,
+                                    callData: mcIface.encodeFunctionData("weightOf", [r, targetAddr])
+                                }));
+                                const results = await withRpcTimeout(mc.aggregate3(calls), 5000, 'multicall3 weightOf batch').catch(() => []);
+                                for (let j = 0; j < results.length; j++) {
+                                    if (results[j] && results[j].success) {
+                                        try {
+                                            const w = mcIface.decodeFunctionResult("weightOf", results[j].returnData)[0];
+                                            if (w > 0n && !tracked.includes(batch[j])) {
+                                                tracked.push(batch[j]);
+                                            }
+                                        } catch (_) {}
                                     }
-                                } catch (_) {}
+                                }
                             }
                         }
                     }
+                } catch (discErr) {
+                    console.warn("Historical round discovery warning:", discErr);
                 }
-            } catch (discErr) {
-                console.warn("Historical round discovery warning:", discErr);
             }
-        }
 
         // Memory & Phone Safety Guard: Sort newest first and bound to most recent 300 entries
         tracked.sort((a, b) => b - a); // newest first
@@ -7869,8 +8474,17 @@ async function refreshAccountLedger(isManual = false) {
                 let cachedWeight = cEntry.weight || 'Verified Proofs (Claimed)';
                 if (cachedAmt <= 0) {
                     try {
-                        const prev = await withRpcTimeout(ledgerReadOnly.previewReward(r, userAddress), RPC_VIEW_TIMEOUT_MS, 'ledger previewReward');
-                        cachedAmt = parseFloat(ethers.formatUnits((prev.routineReward ?? prev[0]) + (prev.motherlodeReward ?? prev[1]), 18));
+                        let prev = null;
+                        if (soloVaultAddrForHist) {
+                            prev = await withRpcTimeout(ledgerReadOnly.previewReward(r, soloVaultAddrForHist), RPC_VIEW_TIMEOUT_MS, 'ledger vault previewReward').catch(() => null);
+                            if (prev) {
+                                cachedAmt = parseFloat(ethers.formatUnits((prev.routineReward ?? prev[0]) + (prev.motherlodeReward ?? prev[1]), 18));
+                            }
+                        }
+                        if (cachedAmt <= 0) {
+                            prev = await withRpcTimeout(ledgerReadOnly.previewReward(r, userAddress), RPC_VIEW_TIMEOUT_MS, 'ledger previewReward');
+                            cachedAmt = parseFloat(ethers.formatUnits((prev.routineReward ?? prev[0]) + (prev.motherlodeReward ?? prev[1]), 18));
+                        }
                         cEntry.amount = cachedAmt;
                         cEntry.weight = cachedWeight;
                         immutableClaimedCache[r] = cEntry;
@@ -7883,10 +8497,21 @@ async function refreshAccountLedger(isManual = false) {
                 continue;
             }
             try {
-                const w = await withRpcTimeout(ledgerReadOnly.weightOf(r, userAddress), RPC_VIEW_TIMEOUT_MS, 'ledger weightOf');
+                let soloLookupAddr = userAddress;
+                let w = 0n;
+                if (soloVaultAddrForHist) {
+                    const vw = await withRpcTimeout(ledgerReadOnly.weightOf(r, soloVaultAddrForHist), RPC_VIEW_TIMEOUT_MS, 'ledger vault weightOf').catch(() => 0n);
+                    if (vw > 0n) {
+                        w = vw;
+                        soloLookupAddr = soloVaultAddrForHist;
+                    }
+                }
+                if (w === 0n) {
+                    w = await withRpcTimeout(ledgerReadOnly.weightOf(r, userAddress), RPC_VIEW_TIMEOUT_MS, 'ledger weightOf');
+                }
                 if (w > 0n) {
                     const [isClaimed, totalW] = await withRpcTimeout(
-                        Promise.all([ledgerReadOnly.claimed(r, userAddress), ledgerReadOnly.totalRoundWeight(r)]),
+                        Promise.all([ledgerReadOnly.claimed(r, soloLookupAddr), ledgerReadOnly.totalRoundWeight(r)]),
                         RPC_VIEW_TIMEOUT_MS,
                         'ledger claimed/totalRoundWeight'
                     );
@@ -7901,9 +8526,9 @@ async function refreshAccountLedger(isManual = false) {
                     try {
                         const [previewRes, rain, hasM] = await withRpcTimeout(
                             Promise.all([
-                                ledgerReadOnly.previewReward(r, userAddress),
+                                ledgerReadOnly.previewReward(r, soloLookupAddr),
                                 ledgerReadOnly.roundRoutineRain(r).catch(() => 0n),
-                                ledgerReadOnly.hasMotherlode(r, userAddress).catch(() => false)
+                                ledgerReadOnly.hasMotherlode(r, soloLookupAddr).catch(() => false)
                             ]),
                             RPC_VIEW_TIMEOUT_MS,
                             'ledger previewReward'
@@ -7927,9 +8552,9 @@ async function refreshAccountLedger(isManual = false) {
                                     ledgerReadOnly.roundEmission(r),
                                     ledgerReadOnly.roundRoutineRain(r),
                                     ledgerReadOnly.roundSparkBounty(r),
-                                    ledgerReadOnly.hasMotherlode(r, userAddress),
+                                    ledgerReadOnly.hasMotherlode(r, soloLookupAddr),
                                     ledgerReadOnly.roundMotherlodePayoutPerWinner(r),
-                                    typeof ledgerReadOnly.motherlodeHits === 'function' ? ledgerReadOnly.motherlodeHits(r, userAddress).catch(() => 1n) : Promise.resolve(1n),
+                                    typeof ledgerReadOnly.motherlodeHits === 'function' ? ledgerReadOnly.motherlodeHits(r, soloLookupAddr).catch(() => 1n) : Promise.resolve(1n),
                                     typeof ledgerReadOnly.roundThrottleBps === 'function' ? ledgerReadOnly.roundThrottleBps(r).then(() => true).catch(() => false) : Promise.resolve(false)
                                 ]),
                                 RPC_VIEW_TIMEOUT_MS,
@@ -8862,7 +9487,11 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
         const readOnly = getLiveReadOnlyContract();
         if (readOnly) {
             try {
-                const targetChallenge = await readOnly["challenge(uint256,address)"](targetRound, userAddress);
+                if (typeof syncSoloVaultState === 'function') {
+                    await syncSoloVaultState(false).catch(() => null);
+                }
+                const soloChallengeRecipient = (typeof getActiveSoloRecipient === 'function') ? getActiveSoloRecipient() : userAddress;
+                const targetChallenge = await readOnly["challenge(uint256,address)"](targetRound, soloChallengeRecipient);
                 const mismatch = proofPayload.some(p => p.challenge && p.challenge.toLowerCase() !== targetChallenge.toLowerCase());
                 if (mismatch) {
                     alert(`⚠️ CHALLENGE MISMATCH DETECTED\n\nSome proofs in your buffer were mined against an unseeded or previous round challenge.\n\nClearing stale buffer so you can brew fresh, verified proofs for Round #${currentEpochRound}.`);
@@ -8939,6 +9568,19 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
             const tokenAddr = (window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
             const tokenWithSigner = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, signer);
             const paymasterUrl = window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.paymasterRpcUrl;
+            if (typeof syncSoloVaultState === 'function') {
+                await syncSoloVaultState(false).catch(() => null);
+            }
+            const manualSoloRecipient = (typeof getActiveSoloRecipient === 'function') ? getActiveSoloRecipient() : userAddress;
+            const manualUseSoloVault = Boolean(
+                typeof getSoloVaultFactoryAddress === 'function' &&
+                getSoloVaultFactoryAddress() &&
+                soloVaultState &&
+                soloVaultState.predictedAddress &&
+                manualSoloRecipient &&
+                manualSoloRecipient.toLowerCase() === soloVaultState.predictedAddress.toLowerCase()
+            );
+            const manualVaultAbi = (typeof window !== 'undefined' && window.SOLO_VAULT_ABI) || (typeof SOLO_VAULT_ABI !== 'undefined' ? SOLO_VAULT_ABI : null);
 
             // Ensure round is seeded on-chain; if not seeded yet, poke it automatically!
             const readOnly = getLiveReadOnlyContract();
@@ -8961,16 +9603,29 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
                 }
             }
 
-            // Pre-flight staticCall simulation with explicit { from: userAddress } (works for deployed Smart Wallets too)
+            // Pre-flight staticCall simulation with explicit { from } (verifies proofs before deploying vault on first submit)
             try {
                 const simTarget = readOnly || tokenWithSigner;
-                await simTarget["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
-                    targetRound,
-                    userAddress,
-                    nonces,
-                    solutions,
-                    { from: userAddress }
-                );
+                if (manualUseSoloVault && soloVaultState.deployedAddress && manualVaultAbi) {
+                    const vRead = new ethers.Contract(soloVaultState.deployedAddress, manualVaultAbi, getReadOnlyRpcProvider());
+                    await vRead.submitWork.staticCall(targetRound, nonces, solutions, { from: userAddress });
+                } else if (manualUseSoloVault) {
+                    await simTarget["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
+                        targetRound,
+                        manualSoloRecipient,
+                        nonces,
+                        solutions,
+                        { from: manualSoloRecipient }
+                    );
+                } else {
+                    await simTarget["submitWork(uint256,address,uint256[8],bytes[8])"].staticCall(
+                        targetRound,
+                        userAddress,
+                        nonces,
+                        solutions,
+                        { from: userAddress }
+                    );
+                }
             } catch (simErr) {
                 console.warn("Pre-flight submission check failed:", simErr);
                 const reason = simErr.reason || simErr.message || "";
@@ -9013,15 +9668,29 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
             let receipt = null;
             const readProvider = getReadOnlyRpcProvider();
 
+            // Ensure personal SoloMinerVault is deployed (on first submit) when Solo Vault Factory is configured
+            let manualVaultReady = { useVault: false, vaultAddress: null, submitterAuthorized: false };
+            if (manualUseSoloVault) {
+                manualVaultReady = await ensureSoloVaultReadyForSubmit();
+            }
+
             // Route via EIP-5792 wallet_sendCalls if Smart Wallet is active
             if (activeWalletType === 'smart_wallet' && coinbaseSmartProvider) {
-                const iface = new ethers.Interface(window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI);
-                const callData = iface.encodeFunctionData("submitWork(uint256,address,uint256[8],bytes[8])", [
-                    targetRound,
-                    userAddress,
-                    nonces,
-                    solutions
-                ]);
+                let smartTo = tokenAddr;
+                let callData;
+                if (manualVaultReady.useVault && manualVaultReady.vaultAddress && manualVaultAbi) {
+                    smartTo = manualVaultReady.vaultAddress;
+                    const vIface = new ethers.Interface(manualVaultAbi);
+                    callData = vIface.encodeFunctionData("submitWork", [targetRound, nonces, solutions]);
+                } else {
+                    const iface = new ethers.Interface(window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI);
+                    callData = iface.encodeFunctionData("submitWork(uint256,address,uint256[8],bytes[8])", [
+                        targetRound,
+                        userAddress,
+                        nonces,
+                        solutions
+                    ]);
+                }
                 const chainHex = '0x' + BASE_SEPOLIA_CHAIN_ID.toString(16);
 
                 const sendSmartSubmit = async (usePaymaster) => {
@@ -9029,7 +9698,7 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
                         version: '1.0',
                         chainId: chainHex,
                         from: userAddress,
-                        calls: [{ to: tokenAddr, value: '0x0', data: callData }]
+                        calls: [{ to: smartTo, value: '0x0', data: callData }]
                     };
                     if (usePaymaster && paymasterUrl) {
                         paramsObj.capabilities = { paymasterService: { url: paymasterUrl } };
@@ -9092,29 +9761,51 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
                 const sw = getOrCreateSessionWallet();
                 const sessionBal = await fetchSafeBalanceWithMultiRpc(sw.address);
                 const isDeployedContract = await isNonDelegatedContract(userAddress);
+                const allowTankForManual = manualVaultReady.useVault
+                    ? (manualVaultReady.submitterAuthorized && Boolean(manualVaultReady.vaultAddress && manualVaultAbi))
+                    : !isDeployedContract;
 
-                if (sessionBal >= ethers.parseEther("0.000003") && !isDeployedContract) {
+                if (sessionBal >= ethers.parseEther("0.000003") && allowTankForManual) {
                     const maxTankAttempts = Math.min(3, (Array.isArray(BASE_SEPOLIA_RPC_POOL) ? BASE_SEPOLIA_RPC_POOL.length : 1));
                     for (let attempt = 0; attempt < maxTankAttempts && !txHash; attempt++) {
                         try {
-                            const curSw = getOrCreateSessionWallet();
-                            logTerminal(`⛽ [GAS TANK] Broadcasting submitWork via Gas Tank (Zero ${getActiveWalletDisplayName()} popups)${attempt > 0 ? ` (RPC retry #${attempt + 1})` : ''}...`);
-                            const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
-                            const tx = await tokenWithSession["submitWork(uint256,address,uint256[8],bytes[8])"](
-                                targetRound,
-                                userAddress,
-                                nonces,
-                                solutions,
-                                { gasLimit: 480000 }
-                            );
-                            txHash = tx.hash;
-                            logTerminal(`⏳ [TX BROADCAST] Hash: ${txHash}`);
-                            logTerminal(`🔗 Basescan: ${getActiveExplorerUrl()}/tx/${txHash}`);
-                            receipt = await waitForReceiptSafe(txHash, 25000);
+                            const manualTankRes = await withGasTankLock('manualSubmitWork', async () => {
+                                const curSw = getOrCreateSessionWallet();
+                                const nextNonce = await curSw.provider.getTransactionCount(curSw.address, "pending");
+                                let sentTx;
+                                if (manualVaultReady.useVault && manualVaultReady.vaultAddress && manualVaultAbi) {
+                                    logTerminal(`🛡️ [GAS TANK VAULT] Broadcasting submitWork via Gas Tank to SoloMinerVault (${manualVaultReady.vaultAddress.slice(0, 6)}...${manualVaultReady.vaultAddress.slice(-4)})${attempt > 0 ? ` (retry #${attempt + 1})` : ''} (Nonce #${nextNonce})...`);
+                                    const vaultWithSession = new ethers.Contract(manualVaultReady.vaultAddress, manualVaultAbi, curSw);
+                                    sentTx = await vaultWithSession.submitWork(targetRound, nonces, solutions, { nonce: nextNonce, gasLimit: 560000 });
+                                } else {
+                                    logTerminal(`⛽ [GAS TANK] Broadcasting submitWork via Gas Tank (Zero ${getActiveWalletDisplayName()} popups)${attempt > 0 ? ` (retry #${attempt + 1})` : ''} (Nonce #${nextNonce})...`);
+                                    const tokenWithSession = new ethers.Contract(tokenAddr, window.SPACE_BUCKS_ABI || SPACE_BUCKS_ABI, curSw);
+                                    sentTx = await tokenWithSession["submitWork(uint256,address,uint256[8],bytes[8])"](
+                                        targetRound,
+                                        userAddress,
+                                        nonces,
+                                        solutions,
+                                        { nonce: nextNonce, gasLimit: 480000 }
+                                    );
+                                }
+                                logTerminal(`⏳ [TX BROADCAST] Hash: ${sentTx.hash}`);
+                                logTerminal(`🔗 Basescan: ${getActiveExplorerUrl()}/tx/${sentTx.hash}`);
+                                const sentReceipt = await waitForReceiptSafe(sentTx.hash, 25000);
+                                return { tx: sentTx, receipt: sentReceipt };
+                            });
+                            txHash = manualTankRes.tx.hash;
+                            receipt = manualTankRes.receipt;
                             break;
                         } catch (sessionErr) {
                             const errMsg = sessionErr.reason || sessionErr.shortMessage || sessionErr.message || '';
                             console.warn(`Gas Tank submitWork failed (attempt ${attempt + 1}):`, sessionErr);
+                            const lowerErr = errMsg.toLowerCase();
+                            const isNonceIssue = lowerErr.includes('replacement fee too low') || lowerErr.includes('nonce too low') || lowerErr.includes('nonce has already been used') || lowerErr.includes('already known');
+                            if (isNonceIssue && attempt + 1 < maxTankAttempts) {
+                                logTerminal(`⚠️ [NONCE SYNC] Gas Tank nonce collision (${errMsg.slice(0, 36)}...). Waiting & retrying with fresh nonce...`);
+                                await new Promise(r => setTimeout(r, 1500));
+                                continue;
+                            }
                             const isRpcIssue = errMsg.includes('408') || errMsg.includes('timeout') || errMsg.includes('fetch failed') || errMsg.includes('429') || errMsg.includes('503') || errMsg.includes('502') || errMsg.includes('network');
                             if (isRpcIssue && attempt + 1 < maxTankAttempts) {
                                 logTerminal(`⚠️ [RPC FAILOVER] Gas Tank hit RPC timeout (${errMsg.slice(0, 32)}...). Rotating to fallback RPC...`);
@@ -9161,13 +9852,20 @@ async function submitProofPayloadNow(targetRound, proofPayload, { skipEarlyConfi
                     }
 
                     logTerminal(`💳 [SELF-FUND SUBMIT] Prompting wallet to cover standard Base gas (<$0.001 ETH)...`);
-                    logTerminal(`📡 [TX DISPATCH] Calling SpaceBux.submitWork(${targetRound}, ${userAddress.slice(0, 6)}...${userAddress.slice(-4)})...`);
-                    const tx = await tokenWithSigner["submitWork(uint256,address,uint256[8],bytes[8])"](
-                        targetRound,
-                        userAddress,
-                        nonces,
-                        solutions
-                    );
+                    let tx;
+                    if (manualVaultReady.useVault && manualVaultReady.vaultAddress && manualVaultAbi) {
+                        logTerminal(`📡 [TX DISPATCH] Calling SoloMinerVault.submitWork(${targetRound}) -> ${manualVaultReady.vaultAddress.slice(0, 6)}...${manualVaultReady.vaultAddress.slice(-4)}...`);
+                        const vaultWithSigner = new ethers.Contract(manualVaultReady.vaultAddress, manualVaultAbi, signer);
+                        tx = await vaultWithSigner.submitWork(targetRound, nonces, solutions);
+                    } else {
+                        logTerminal(`📡 [TX DISPATCH] Calling SpaceBux.submitWork(${targetRound}, ${userAddress.slice(0, 6)}...${userAddress.slice(-4)})...`);
+                        tx = await tokenWithSigner["submitWork(uint256,address,uint256[8],bytes[8])"](
+                            targetRound,
+                            userAddress,
+                            nonces,
+                            solutions
+                        );
+                    }
                     txHash = tx.hash;
                     logTerminal(`⏳ [TX BROADCAST] Hash: ${txHash}`);
                     logTerminal(`🔗 Basescan: ${getActiveExplorerUrl()}/tx/${txHash}`);
@@ -9720,6 +10418,25 @@ async function toggleMining(triggerType = 'user') {
                     logTerminal(`⛽ [SOLO PAUSED] Solo mining paused: 0 ETH in Session Gas Tank. Deposit Gas Tank fuel, click 'Brew Solo Anyway', or use Syndicate Pool Mode ($0 gas).`);
                     return;
                 }
+
+                // One-time upfront SoloMinerVault clone deploy before Round 1 starts brewing (eliminates round-end popup risk)
+                if (typeof getSoloVaultFactoryAddress === 'function' && getSoloVaultFactoryAddress()) {
+                    await syncSoloVaultState(true).catch(() => null);
+                    if (!soloVaultState || !soloVaultState.deployedAddress) {
+                        logTerminal(`🛡️ [SOLO VAULT] One-time setup: deploying your personal anti-griefing vault before brewing...`);
+                        try {
+                            await ensureSoloVaultReadyForSubmit();
+                            if (typeof updateSoloVaultUI === 'function') updateSoloVaultUI();
+                        } catch (vaultErr) {
+                            const vMsg = vaultErr.reason || vaultErr.shortMessage || vaultErr.message || 'Vault deployment cancelled or failed';
+                            isMiningDesired = false;
+                            localStorage.removeItem('xbux_mining_desired');
+                            updateMiningUIState('stopped');
+                            logTerminal(`⚠️ [SOLO VAULT SETUP PAUSED] ${vMsg}`);
+                            return;
+                        }
+                    }
+                }
             }
 
             if (typeof currentMiningStrategy !== 'undefined' && currentMiningStrategy !== 'solo' && typeof authorizePoolSessionIfNeeded === 'function') {
@@ -10262,7 +10979,7 @@ function initPatrons() {
             const list = JSON.parse(raw);
             const dummyNames = new Set([
                 "base ecosystem builders", "cypherpunk archive dao", "tokyo espresso club",
-                "decentralized mesh protocol", "aerodrome liquidity syndicate", "0xcoffeebean"
+                "decentralized mesh protocol", "aerodrome liquidity syndicate", "0xspacebux"
             ]);
             // Purge legacy dummy patrons and simulated NPCs
             SANDBOX_STATE.patronLeaderboard = list.filter(p => {
@@ -11104,7 +11821,8 @@ function updateStrategyUI() {
         if (dotPoolWs) dotPoolWs.className = isWsOpen ? 'w-1.5 h-1.5 rounded-full bg-neon-green animate-pulse' : 'w-1.5 h-1.5 rounded-full bg-purple-400';
     } else if (currentMiningStrategy === 'solo') {
         btnSolo.className = 'p-2.5 rounded-lg border text-left transition flex flex-col justify-between bg-gradient-to-br from-neon-cyan/20 to-cosmic-800 border-neon-cyan/60 shadow-md shadow-neon-cyan/10';
-        if (lblPoolWsStatus) lblPoolWsStatus.textContent = 'Solo Mining (Direct)';
+        const hasVaultFactory = (typeof getSoloVaultFactoryAddress === 'function') && Boolean(getSoloVaultFactoryAddress());
+        if (lblPoolWsStatus) lblPoolWsStatus.textContent = hasVaultFactory ? 'Solo Mining (🛡️ Vault)' : 'Solo Mining (Direct)';
         if (dotPoolWs) dotPoolWs.className = 'w-1.5 h-1.5 rounded-full bg-neon-cyan';
     } else if (POOL_REGISTRY[currentMiningStrategy]) {
         const activePool = POOL_REGISTRY[currentMiningStrategy];
@@ -11129,6 +11847,7 @@ function updateStrategyUI() {
             if (emptyPlaceholder) emptyPlaceholder.textContent = 'No shares found yet this session. Click Start Brewing!';
         }
     }
+    if (typeof updateSoloVaultUI === 'function') updateSoloVaultUI();
 }
 
 const poolShareOutbox = [];
@@ -11273,9 +11992,24 @@ function connectPoolWebSocket() {
                         }
                     }
 
-                    const effectiveSeed = (nSeed && /^0x[0-9a-fA-F]{64}$/.test(nSeed) && nSeed !== ethers.ZeroHash)
-                        ? nSeed
-                        : (SANDBOX_STATE.seed && /^0x[0-9a-fA-F]{64}$/.test(SANDBOX_STATE.seed) ? SANDBOX_STATE.seed : null);
+                    const hasValidWsSeed = Boolean(nSeed && /^0x[0-9a-fA-F]{64}$/.test(nSeed) && nSeed !== ethers.ZeroHash);
+                    const hasValidChainSeed = Boolean(
+                        SANDBOX_STATE.round === nRound &&
+                        SANDBOX_STATE.seed &&
+                        /^0x[0-9a-fA-F]{64}$/.test(SANDBOX_STATE.seed) &&
+                        SANDBOX_STATE.seed !== ethers.ZeroHash
+                    );
+                    if (hasValidChainSeed && hasValidWsSeed && nSeed.toLowerCase() !== SANDBOX_STATE.seed.toLowerCase()) {
+                        logTerminal(`🚨 [POOL SECURITY] Rejected mining.notify with mismatched seed for Round #${nRound} (expected on-chain seed).`);
+                        return;
+                    }
+                    const effectiveSeed = hasValidChainSeed
+                        ? SANDBOX_STATE.seed
+                        : (hasValidWsSeed ? nSeed : null);
+                    if (!effectiveSeed || effectiveSeed === ethers.ZeroHash) {
+                        logTerminal(`🚨 [POOL SECURITY] Rejected mining.notify with missing/zero seed for Round #${nRound}.`);
+                        return;
+                    }
                     const tokenAddr = (typeof window !== 'undefined' && window.BASE_SEPOLIA_CONFIG && window.BASE_SEPOLIA_CONFIG.tokenAddress) || TESTNET_CONTRACT_ADDRESS;
                     if (typeof ethers !== 'undefined' && ethers.AbiCoder && effectiveSeed && effectiveSeed !== ethers.ZeroHash && ethers.isAddress(tokenAddr) && ethers.isAddress(pinnedVault)) {
                         const expectedChallenge = ethers.keccak256(

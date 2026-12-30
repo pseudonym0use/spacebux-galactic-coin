@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -7,7 +8,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::crypto::{compute_roast_share_bonus, count_leading_zero_bits, parse_hex_exact, verify_share};
@@ -24,6 +25,91 @@ struct ClientSession {
     submit_count: u32,
     last_submit_reset: Instant,
     consecutive_invalid: u32,
+    auth_count: u32,
+    relay_count: u32,
+    last_relay_reset: Instant,
+    query_count: u32,
+    last_query_reset: Instant,
+}
+
+fn check_query_rate_limit(session: &mut ClientSession) -> bool {
+    let now = Instant::now();
+    if now.duration_since(session.last_query_reset) > Duration::from_secs(10) {
+        session.query_count = 0;
+        session.last_query_reset = now;
+    }
+    session.query_count += 1;
+    session.query_count <= 5
+}
+
+const PROOF_TREE_CACHE_MAX_ROUNDS: usize = 16;
+const MAX_CONNS_PER_IP: usize = 32;
+const AUTH_TIMEOUT_SECS: u64 = 15;
+const IDLE_TIMEOUT_SECS: u64 = 90;
+
+struct IpConnGuard {
+    state: Arc<AppState>,
+    ip: IpAddr,
+}
+
+impl Drop for IpConnGuard {
+    fn drop(&mut self) {
+        let mut map = self.state.ip_connections.write().expect("ip_connections lock");
+        if let Some(cnt) = map.get_mut(&self.ip) {
+            *cnt = cnt.saturating_sub(1);
+            if *cnt == 0 {
+                map.remove(&self.ip);
+            }
+        }
+    }
+}
+
+fn get_cached_manifest(state: &AppState, round_num: u64) -> Option<Value> {
+    state
+        .manifest_cache
+        .read()
+        .expect("manifest_cache lock")
+        .get(&round_num)
+        .cloned()
+}
+
+fn insert_cached_manifest(state: &AppState, round_num: u64, manifest: Value) {
+    let mut cache = state.manifest_cache.write().expect("manifest_cache lock");
+    if cache.len() >= PROOF_TREE_CACHE_MAX_ROUNDS && !cache.contains_key(&round_num) {
+        if let Some(&oldest_round) = cache.keys().min() {
+            cache.remove(&oldest_round);
+        }
+    }
+    cache.insert(round_num, manifest);
+}
+
+fn get_cached_proof_tree(state: &AppState, round_num: u64) -> Option<MerkleTree> {
+    if let Some(tree) = state
+        .ledger
+        .read()
+        .expect("ledger lock")
+        .rounds
+        .get(&round_num)
+        .and_then(|rd| rd.settled_tree.clone())
+    {
+        return Some(tree);
+    }
+    state
+        .proof_tree_cache
+        .read()
+        .expect("proof_tree_cache lock")
+        .get(&round_num)
+        .cloned()
+}
+
+fn insert_cached_proof_tree(state: &AppState, round_num: u64, tree: MerkleTree) {
+    let mut cache = state.proof_tree_cache.write().expect("proof_tree_cache lock");
+    if cache.len() >= PROOF_TREE_CACHE_MAX_ROUNDS && !cache.contains_key(&round_num) {
+        if let Some(&oldest_round) = cache.keys().min() {
+            cache.remove(&oldest_round);
+        }
+    }
+    cache.insert(round_num, tree);
 }
 
 fn parse_u64_param(val: Option<&Value>) -> Option<u64> {
@@ -81,18 +167,50 @@ pub async fn run_stratum_server(state: Arc<AppState>) -> std::io::Result<()> {
     println!("[Stratum-RS] Listening on ws://{} (shadow_mode={})", addr, state.config.shadow_mode);
 
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (stream, peer_addr) = listener.accept().await?;
+        let ip = peer_addr.ip();
+        if state.active_connections.load(Ordering::Relaxed) >= state.config.max_clients {
+            drop(stream);
+            continue;
+        }
+        let ip_allowed = {
+            let mut map = state.ip_connections.write().expect("ip_connections lock");
+            let entry = map.entry(ip).or_insert(0);
+            if *entry >= MAX_CONNS_PER_IP {
+                false
+            } else {
+                *entry += 1;
+                true
+            }
+        };
+        if !ip_allowed {
+            drop(stream);
+            continue;
+        }
         let st = Arc::clone(&state);
         tokio::spawn(async move {
+            let _ip_guard = IpConnGuard {
+                state: Arc::clone(&st),
+                ip,
+            };
             handle_connection(stream, st).await;
         });
     }
 }
 
 async fn handle_connection(stream: TcpStream, state: Arc<AppState>) {
-    let ws_stream = match tokio_tungstenite::accept_async(stream).await {
-        Ok(ws) => ws,
-        Err(_) => return,
+    let mut ws_cfg = WebSocketConfig::default();
+    ws_cfg.max_message_size = Some(64 * 1024);
+    ws_cfg.max_frame_size = Some(64 * 1024);
+
+    let ws_stream = match tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio_tungstenite::accept_async_with_config(stream, Some(ws_cfg)),
+    )
+    .await
+    {
+        Ok(Ok(ws)) => ws,
+        _ => return,
     };
 
     let current_conns = state.active_connections.fetch_add(1, Ordering::Relaxed) + 1;
@@ -118,12 +236,44 @@ async fn handle_connection(stream: TcpStream, state: Arc<AppState>) {
         submit_count: 0,
         last_submit_reset: Instant::now(),
         consecutive_invalid: 0,
+        auth_count: 0,
+        relay_count: 0,
+        last_relay_reset: Instant::now(),
+        query_count: 0,
+        last_query_reset: Instant::now(),
     };
 
     let mut notify_rx = state.notify_tx.subscribe();
+    let connected_at = Instant::now();
+    let mut last_activity = Instant::now();
+    let mut ping_interval = tokio::time::interval(Duration::from_secs(15));
+    ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
         tokio::select! {
+            _ = ping_interval.tick() => {
+                if !session.authorized && connected_at.elapsed() > Duration::from_secs(AUTH_TIMEOUT_SECS) {
+                    let _ = ws_tx
+                        .send(Message::Close(Some(CloseFrame {
+                            code: CloseCode::Policy,
+                            reason: "Authorization timeout".into(),
+                        })))
+                        .await;
+                    break;
+                }
+                if last_activity.elapsed() > Duration::from_secs(IDLE_TIMEOUT_SECS) {
+                    let _ = ws_tx
+                        .send(Message::Close(Some(CloseFrame {
+                            code: CloseCode::Normal,
+                            reason: "Idle timeout".into(),
+                        })))
+                        .await;
+                    break;
+                }
+                if ws_tx.send(Message::Ping(Vec::new())).await.is_err() {
+                    break;
+                }
+            }
             maybe_msg = ws_rx.next() => {
                 let msg = match maybe_msg {
                     Some(Ok(m)) => m,
@@ -131,11 +281,19 @@ async fn handle_connection(stream: TcpStream, state: Arc<AppState>) {
                 };
 
                 let text = match msg {
-                    Message::Text(t) => t,
+                    Message::Text(t) => {
+                        last_activity = Instant::now();
+                        t
+                    }
                     Message::Ping(p) => {
+                        last_activity = Instant::now();
                         if ws_tx.send(Message::Pong(p)).await.is_err() {
                             break;
                         }
+                        continue;
+                    }
+                    Message::Pong(_) => {
+                        last_activity = Instant::now();
                         continue;
                     }
                     Message::Close(_) => break,
@@ -265,6 +423,16 @@ async fn process_rpc(
         }
 
         "mining.authorize" => {
+            if session.auth_count >= 2 {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32008, "message": "Authorize rate limit exceeded for session" }
+                    })],
+                    None,
+                );
+            }
             let miner_opt = params.and_then(|p| parse_address(p.first()));
             let Some(miner_addr) = miner_opt else {
                 return (
@@ -277,6 +445,7 @@ async fn process_rpc(
                 );
             };
 
+            session.auth_count += 1;
             let was_authorized = session.authorized;
             session.authorized = true;
             session.miner_address = Some(miner_addr);
@@ -284,29 +453,21 @@ async fn process_rpc(
                 state.authorized_workers.fetch_add(1, Ordering::Relaxed);
             }
 
-            let worker_id = state
-                .ledger
-                .write()
-                .expect("ledger lock")
-                .get_or_create_worker_id(miner_addr);
+            // Defer allocating new worker_id / Postgres / on-chain registration until first valid PoW share (CRITICAL-02)
+            // Skip worker_id lookup for Address::ZERO (disconnected frontend preview sessions, R2-MEDIUM-02)
+            let worker_id = if miner_addr == Address::ZERO {
+                0
+            } else {
+                state
+                    .ledger
+                    .read()
+                    .expect("ledger lock")
+                    .miner_to_worker_id
+                    .get(&miner_addr)
+                    .copied()
+                    .unwrap_or(0)
+            };
             session.worker_id = worker_id;
-
-            if let Some(pg) = &state.pg {
-                let pg_clone = Arc::clone(pg);
-                let checksum = miner_addr.to_checksum(None);
-                tokio::spawn(async move {
-                    let _ = pg_clone.upsert_worker_id(&checksum, worker_id, now_ms()).await;
-                });
-            }
-
-            if let Some(relayer) = state.relayer.get() {
-                if relayer.has_coordinator_signer() {
-                    let rel_clone = Arc::clone(relayer);
-                    tokio::spawn(async move {
-                        let _ = rel_clone.ensure_worker_registered(miner_addr).await;
-                    });
-                }
-            }
 
             let mut replies = vec![json!({
                 "id": id,
@@ -380,6 +541,16 @@ async fn process_rpc(
         }
 
         "pool.get_merkle_proof" => {
+            if !check_query_rate_limit(session) {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": null,
+                        "error": { "code": -32008, "message": "Proof query rate limit exceeded (max 5 per 10s)" }
+                    })],
+                    None,
+                );
+            }
             let round_opt = params.and_then(|p| parse_u64_param(p.first()));
             let miner_opt = params.and_then(|p| parse_address(p.get(1)));
             let (Some(round_num), Some(miner_addr)) = (round_opt, miner_opt) else {
@@ -413,15 +584,9 @@ async fn process_rpc(
                 }
             }
 
-            let ram_proof_res = {
-                let ledger = state.ledger.read().expect("ledger lock");
-                ledger
-                    .rounds
-                    .get(&round_num)
-                    .and_then(|rd| rd.settled_tree.as_ref())
-                    .and_then(|t| t.get_proof_for_miner(miner_addr))
-                    .map(|(p, amt, _, _)| (p, amt, false, None::<String>))
-            };
+            let ram_proof_res = get_cached_proof_tree(state, round_num)
+                .and_then(|t| t.get_proof_for_miner(miner_addr))
+                .map(|(p, amt, _, _)| (p, amt, false, None::<String>));
 
             let final_proof = if let Some((p, amt, mut claimed, mut claim_tx)) = ram_proof_res {
                 if let Some(pg) = &state.pg {
@@ -445,8 +610,13 @@ async fn process_rpc(
                             })
                             .collect();
                         let tree = MerkleTree::new(elements);
-                        tree.get_proof_for_miner(miner_addr)
-                            .map(|(p, amt, _, _)| (p, amt, settlement.claimed, settlement.claim_tx))
+                        let res = tree
+                            .get_proof_for_miner(miner_addr)
+                            .map(|(p, amt, _, _)| (p, amt, settlement.claimed, settlement.claim_tx));
+                        if !tree.leaves.is_empty() {
+                            insert_cached_proof_tree(state, round_num, tree);
+                        }
+                        res
                     }
                     _ => None,
                 }
@@ -494,6 +664,16 @@ async fn process_rpc(
         }
 
         "pool.get_round_manifest" => {
+            if !check_query_rate_limit(session) {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": null,
+                        "error": { "code": -32008, "message": "Manifest query rate limit exceeded (max 5 per 10s)" }
+                    })],
+                    None,
+                );
+            }
             let Some(round_num) = params.and_then(|p| parse_u64_param(p.first())) else {
                 return (
                     vec![json!({
@@ -527,6 +707,22 @@ async fn process_rpc(
         }
 
         "pool.relay_permit" => {
+            let now = Instant::now();
+            if now.duration_since(session.last_relay_reset) > Duration::from_secs(10) {
+                session.relay_count = 0;
+                session.last_relay_reset = now;
+            }
+            session.relay_count += 1;
+            if session.relay_count > 3 {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32008, "message": "Permit relay rate limit exceeded (max 3 per 10s)" }
+                    })],
+                    None,
+                );
+            }
             let Some(relayer) = state.relayer.get() else {
                 return (
                     vec![json!({
@@ -570,6 +766,26 @@ async fn process_rpc(
                 );
             };
             let relayer_addr = parse_address(claim_val.get("relayer")).unwrap_or(Address::ZERO);
+            if relayer_addr == Address::ZERO || relayer_addr != relayer.signer_address {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32602, "message": "Invalid relayer address (must match active pool relayer)" }
+                    })],
+                    None,
+                );
+            }
+            if proof_vals.len() > 32 {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32602, "message": "Merkle proof exceeds maximum depth (32)" }
+                    })],
+                    None,
+                );
+            }
             let Some(round_id) = parse_u256_param(claim_val.get("roundId")) else {
                 return (
                     vec![json!({ "id": id, "result": false, "error": { "code": -32602, "message": "Invalid roundId in claimData" } })],
@@ -633,6 +849,12 @@ async fn process_rpc(
                     None,
                 );
             };
+            if sig_bytes.is_empty() || sig_bytes.len() > 512 {
+                return (
+                    vec![json!({ "id": id, "result": false, "error": { "code": -32602, "message": "Invalid signature length" } })],
+                    None,
+                );
+            }
 
             let permit = PermitClaim {
                 miner,
@@ -670,6 +892,22 @@ async fn process_rpc(
         }
 
         "pool.relay_finder_permit" => {
+            let now = Instant::now();
+            if now.duration_since(session.last_relay_reset) > Duration::from_secs(10) {
+                session.relay_count = 0;
+                session.last_relay_reset = now;
+            }
+            session.relay_count += 1;
+            if session.relay_count > 3 {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32008, "message": "Permit relay rate limit exceeded (max 3 per 10s)" }
+                    })],
+                    None,
+                );
+            }
             let Some(relayer) = state.relayer.get() else {
                 return (
                     vec![json!({
@@ -712,6 +950,16 @@ async fn process_rpc(
                 );
             };
             let relayer_addr = parse_address(claim_val.get("relayer")).unwrap_or(Address::ZERO);
+            if relayer_addr == Address::ZERO || relayer_addr != relayer.signer_address {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32602, "message": "Invalid relayer address (must match active pool relayer)" }
+                    })],
+                    None,
+                );
+            }
             let Some(round_id) = parse_u256_param(claim_val.get("roundId")) else {
                 return (
                     vec![json!({ "id": id, "result": false, "error": { "code": -32602, "message": "Invalid roundId in claimData" } })],
@@ -759,6 +1007,12 @@ async fn process_rpc(
                     None,
                 );
             };
+            if sig_bytes.is_empty() || sig_bytes.len() > 512 {
+                return (
+                    vec![json!({ "id": id, "result": false, "error": { "code": -32602, "message": "Invalid signature length" } })],
+                    None,
+                );
+            }
 
             let permit = FinderPermitClaim {
                 finder,
@@ -938,6 +1192,18 @@ async fn handle_mining_submit(
         );
     };
 
+    if miner_addr == Address::ZERO {
+        state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
+        return (
+            vec![json!({
+                "id": id,
+                "result": false,
+                "error": { "code": -32000, "message": "Zero address cannot submit shares" }
+            })],
+            None,
+        );
+    }
+
     if !is_shadow_mirror && session.miner_address != Some(miner_addr) {
         state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
         return (
@@ -1021,7 +1287,7 @@ async fn handle_mining_submit(
         session.worker_id
     };
 
-    if expected_worker_id > 0 && ((nonce >> 32) as u32) != expected_worker_id {
+    if !is_shadow_mirror && ((nonce >> 32) as u32) != expected_worker_id {
         state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
         return (
             vec![json!({
@@ -1041,12 +1307,44 @@ async fn handle_mining_submit(
     }
 
     let share_diff = state.config.share_difficulty.max(1);
+    let protocol_max_digest = U256::MAX >> 12;
     let max_share_digest = state
         .config
         .max_share_digest
-        .unwrap_or_else(|| U256::MAX / U256::from(share_diff));
+        .unwrap_or_else(|| U256::MAX / U256::from(share_diff))
+        .min(protocol_max_digest);
+    let protocol_min_digest = U256::from(1u64) << 64;
 
-    let verify_res = verify_share(current_challenge, nonce, &solution_hex, Some(max_share_digest));
+    let sol_for_verify = solution_hex.clone();
+    let verify_res = {
+        let Ok(_permit) = state.verify_semaphore.clone().acquire_owned().await else {
+            return (
+                vec![json!({
+                    "id": id,
+                    "result": false,
+                    "error": { "code": -32011, "message": "Pool verifier busy, retry shortly" }
+                })],
+                None,
+            );
+        };
+        match tokio::task::spawn_blocking(move || {
+            verify_share(current_challenge, nonce, &sol_for_verify, Some(max_share_digest))
+        })
+        .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                return (
+                    vec![json!({
+                        "id": id,
+                        "result": false,
+                        "error": { "code": -32603, "message": "Internal verifier error" }
+                    })],
+                    None,
+                );
+            }
+        }
+    };
     if !verify_res.valid {
         state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
         if verify_res.below_difficulty {
@@ -1087,6 +1385,17 @@ async fn handle_mining_submit(
 
     let digest_b256 = verify_res.digest_b256.expect("valid verify_share sets digest_b256");
     let digest_hex = verify_res.digest_hex.expect("valid verify_share sets digest_hex");
+    if U256::from_be_bytes(digest_b256.0) < protocol_min_digest {
+        state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
+        return (
+            vec![json!({
+                "id": id,
+                "result": false,
+                "error": { "code": -32010, "message": "Share digest below protocol MIN_DIGEST" }
+            })],
+            None,
+        );
+    }
 
     if let Some(claimed) = claimed_digest_hex {
         if claimed.to_lowercase() != digest_hex.to_lowercase() {
@@ -1107,6 +1416,20 @@ async fn handle_mining_submit(
         compute_roast_share_bonus(zero_bits, state.config.solo_floor_bits);
     let effective_diff = share_diff.saturating_mul(share_multiplier);
 
+    if let Some(pg) = &state.pg {
+        if !is_shadow_mirror && !pg.has_queue_capacity() {
+            state.total_shares_rejected.fetch_add(1, Ordering::Relaxed);
+            return (
+                vec![json!({
+                    "id": id,
+                    "result": false,
+                    "error": { "code": -32011, "message": "Pool busy, retry shortly" }
+                })],
+                None,
+            );
+        }
+    }
+
     let rec_info = {
         let mut ledger = state.ledger.write().expect("ledger lock");
         ledger.record_share(round, miner_addr, nonce, solution_hex.clone(), digest_b256, effective_diff)
@@ -1126,38 +1449,76 @@ async fn handle_mining_submit(
 
     state.total_shares_accepted.fetch_add(1, Ordering::Relaxed);
 
+    // Allocate worker_id & persist/register only after first valid Equi-X PoW share (CRITICAL-02)
+    let mut newly_assigned_notify: Option<Value> = None;
+    if !is_shadow_mirror && session.worker_id == 0 {
+        let assigned_id = state
+            .ledger
+            .write()
+            .expect("ledger lock")
+            .get_or_create_worker_id(miner_addr);
+        session.worker_id = assigned_id;
+        if let Some(pg) = &state.pg {
+            let pg_clone = Arc::clone(pg);
+            let checksum = miner_addr.to_checksum(None);
+            tokio::spawn(async move {
+                let _ = pg_clone.upsert_worker_id(&checksum, assigned_id, now_ms()).await;
+            });
+        }
+        // On-chain registration is strictly serialized by Tier-2 sync_pending_workers_to_chain (R3-HIGH-01)
+        let job = state.job.read().expect("job lock");
+        if job.current_round >= 0 && job.current_seed != B256::ZERO {
+            newly_assigned_notify = Some(json!({
+                "id": null,
+                "method": "mining.notify",
+                "params": [
+                    job.current_round,
+                    format!("0x{}", hex::encode(job.current_seed.as_slice())),
+                    format!("0x{}", hex::encode(job.current_challenge.as_slice())),
+                    state.config.vault_address.to_checksum(None),
+                    state.config.share_difficulty.max(1),
+                    assigned_id
+                ]
+            }));
+        }
+    }
+
     if let Some(pg) = &state.pg {
         let checksum = miner_addr.to_checksum(None);
         pg.enqueue_share(round, &checksum, nonce, &solution_hex, &digest_hex, effective_diff, now_ms());
     }
 
-    (
-        vec![json!({
-            "id": id,
-            "result": {
-                "accepted": true,
-                "digest": digest_hex,
-                "zeroBits": zero_bits,
-                "shareMultiplier": share_multiplier,
-                "effectiveDifficulty": effective_diff,
-                "bonusTier": bonus_tier,
-                "isTop8": rec_info.is_top8,
-                "isMotherlode": rec_info.is_motherlode,
-                "rank": rec_info.current_rank
-            },
-            "error": null
-        })],
-        None,
-    )
+    let mut out_replies = vec![json!({
+        "id": id,
+        "result": {
+            "accepted": true,
+            "digest": digest_hex,
+            "zeroBits": zero_bits,
+            "shareMultiplier": share_multiplier,
+            "effectiveDifficulty": effective_diff,
+            "bonusTier": bonus_tier,
+            "isTop8": rec_info.is_top8,
+            "isMotherlode": rec_info.is_motherlode,
+            "rank": rec_info.current_rank
+        },
+        "error": null
+    })];
+    if let Some(notify) = newly_assigned_notify {
+        out_replies.push(notify);
+    }
+    (out_replies, None)
 }
 
 async fn build_round_manifest(state: &AppState, round_num: u64) -> Option<Value> {
-    let (mut tree_opt, ml_winner, ml_winners) = {
+    if let Some(cached) = get_cached_manifest(state, round_num) {
+        return Some(cached);
+    }
+    let mut tree_opt = get_cached_proof_tree(state, round_num);
+    let (ml_winner, ml_winners) = {
         let ledger = state.ledger.read().expect("ledger lock");
-        let tree = ledger.rounds.get(&round_num).and_then(|rd| rd.settled_tree.clone());
         let ml_w = ledger.get_motherlode_winner(round_num);
         let ml_ws = ledger.get_motherlode_winners(round_num);
-        (tree, ml_w, ml_ws)
+        (ml_w, ml_ws)
     };
 
     let mut total_wei = U256::ZERO;
@@ -1174,7 +1535,9 @@ async fn build_round_manifest(state: &AppState, round_num: u64) -> Option<Value>
                             amount: s.amount_wei,
                         })
                         .collect();
-                    tree_opt = Some(MerkleTree::new(elements));
+                    let built = MerkleTree::new(elements);
+                    insert_cached_proof_tree(state, round_num, built.clone());
+                    tree_opt = Some(built);
                 }
             }
         }
@@ -1208,7 +1571,7 @@ async fn build_round_manifest(state: &AppState, round_num: u64) -> Option<Value>
         })
         .collect();
 
-    Some(json!({
+    let manifest = json!({
         "version": "xbux-manifest/v1",
         "payoutScheme": state.config.payout_scheme,
         "round": round_num,
@@ -1227,5 +1590,7 @@ async fn build_round_manifest(state: &AppState, round_num: u64) -> Option<Value>
         },
         "settledAt": now_ms(),
         "leaves": leaves_json
-    }))
+    });
+    insert_cached_manifest(state, round_num, manifest.clone());
+    Some(manifest)
 }

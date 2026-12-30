@@ -396,6 +396,24 @@
                                 </div>
                             </button>
                         </div>
+
+                        <!-- Personal Anti-Griefing SoloMinerVault Status Bar -->
+                        <div id="soloVaultStatusBar" class="hidden mt-2.5 px-3 py-2 rounded-lg bg-cosmic-900/90 border border-neon-cyan/35 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                <span class="text-neon-cyan font-bold">🛡️ Solo Vault</span>
+                                <a id="linkSoloVaultAddr" href="#" target="_blank" rel="noopener noreferrer" class="text-gray-200 hover:text-neon-cyan underline decoration-dotted transition truncate">Syncing...</a>
+                                <span id="badgeSoloVaultState" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 font-bold">Pending</span>
+                                <span id="badgeSoloVaultTank" class="px-1.5 py-0.5 rounded bg-cosmic-800 text-gray-300 border border-cosmic-700">Gas Tank auto-linked on deploy</span>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button id="btnDeploySoloVaultNow" type="button" onclick="deploySoloVaultNow()" class="hidden px-2.5 py-1 rounded bg-neon-cyan/20 hover:bg-neon-cyan/30 text-neon-cyan border border-neon-cyan/50 font-bold transition cursor-pointer active:scale-95">
+                                    ⚡ Deploy Vault Now
+                                </button>
+                                <button id="btnLinkSoloVaultTank" type="button" onclick="syncSoloVaultGasTank()" class="hidden px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 font-bold transition cursor-pointer active:scale-95">
+                                    ⛽ Link Gas Tank
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Visual Brew Machine (Compacted Height) -->
@@ -2183,7 +2201,7 @@ contract SpaceBuxSqrtEma is ERC20, ReentrancyGuard {
     </footer>
 
     <!-- Contract & Configuration Scripts -->
-    <script src="contract-config.js?v=1.15"></script>
+    <script src="contract-config.js?v=1.16"></script>
     <!-- Coinbase Smart Wallet SDK (Passkey / WebAuthn) -->
     <script type="module">
         import { createCoinbaseWalletSDK } from 'https://cdn.jsdelivr.net/npm/@coinbase/wallet-sdk@4.4.0/+esm';
@@ -2222,7 +2240,7 @@ contract SpaceBuxSqrtEma is ERC20, ReentrancyGuard {
             console.warn('[INIT] Coinbase SDK pre-init notice:', e);
         }
     </script>
-    <script src="vault-cache.js?v=1.5" defer></script>
-    <script src="app.js?v=9.72" defer></script>
+    <script src="vault-cache.js?v=1.7" defer></script>
+    <script src="app.js?v=9.79" defer></script>
 </body>
 </html>

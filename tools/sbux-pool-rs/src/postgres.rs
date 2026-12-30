@@ -110,7 +110,7 @@ enum FlushCmd {
 pub struct PostgresStore {
     database_url: String,
     client: Arc<RwLock<Arc<Client>>>,
-    tx: mpsc::UnboundedSender<FlushCmd>,
+    tx: mpsc::Sender<FlushCmd>,
 }
 
 impl PostgresStore {
@@ -127,7 +127,7 @@ impl PostgresStore {
     pub async fn connect(database_url: &str) -> Result<Self, tokio_postgres::Error> {
         let client = Self::connect_raw(database_url).await?;
         let client_slot = Arc::new(RwLock::new(Arc::clone(&client)));
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(10_000);
 
         let store = Self {
             database_url: database_url.to_string(),
@@ -279,6 +279,11 @@ impl PostgresStore {
         scope.verify_rows(&pairs)
     }
 
+    /// Non-blocking O(1) capacity check so Stratum can apply backpressure before crediting RAM (R3-MED-03).
+    pub fn has_queue_capacity(&self) -> bool {
+        self.tx.capacity() > 0
+    }
+
     /// Non-blocking O(1) enqueue of verified share for batched UNNEST flush into PostgreSQL.
     #[allow(clippy::too_many_arguments)]
     pub fn enqueue_share(
@@ -291,7 +296,7 @@ impl PostgresStore {
         difficulty: u64,
         timestamp_ms: u64,
     ) {
-        let _ = self.tx.send(FlushCmd::Share(QueuedShare {
+        if self.tx.try_send(FlushCmd::Share(QueuedShare {
             round: round as i64,
             miner: miner.to_string(),
             nonce: nonce.to_string(),
@@ -299,13 +304,15 @@ impl PostgresStore {
             digest_hex: digest_hex.to_string(),
             difficulty: difficulty as i64,
             timestamp_ms: timestamp_ms as i64,
-        }));
+        })).is_err() {
+            eprintln!("[Postgres] Share ingestion queue full (10,000); dropping buffered share for Round #{}", round);
+        }
     }
 
     /// Forces immediate flush of all queued shares to PostgreSQL before critical settlement steps.
     pub async fn flush_now(&self) {
         let (ack_tx, ack_rx) = oneshot::channel();
-        if self.tx.send(FlushCmd::FlushNow(ack_tx)).is_ok() {
+        if self.tx.send(FlushCmd::FlushNow(ack_tx)).await.is_ok() {
             let _ = ack_rx.await;
         }
     }
@@ -670,7 +677,7 @@ impl PostgresStore {
 async fn run_batch_flusher(
     database_url: String,
     client_slot: Arc<RwLock<Arc<Client>>>,
-    mut rx: mpsc::UnboundedReceiver<FlushCmd>,
+    mut rx: mpsc::Receiver<FlushCmd>,
 ) {
     let mut buffer: Vec<QueuedShare> = Vec::with_capacity(512);
     let mut tick = tokio::time::interval(Duration::from_secs(1));

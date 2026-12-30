@@ -1,15 +1,14 @@
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use alloy_primitives::{keccak256, Address, Bytes, B256, U256};
 use alloy_rlp::{Encodable, Header, EMPTY_LIST_CODE};
 use alloy_sol_types::{sol, SolCall};
 use k256::ecdsa::SigningKey;
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
 use tokio::sync::Mutex;
 
 use crate::crypto::compute_challenge;
@@ -31,6 +30,7 @@ sol! {
     function hasMotherlode(uint256 r, address recipient) external view returns (bool);
     function motherlodeHits(uint256 r, address recipient) external view returns (uint256);
     function roundMotherlodePayoutPerWinner(uint256 r) external view returns (uint256);
+    function totalGoldenNonces(uint256 r) external view returns (uint256);
     function lastSettledMotherlodeRound() external view returns (uint256);
     function previewReward(uint256 r, address recipient) external view returns (uint256 routineReward, uint256 motherlodeReward);
     function roundDuration() external view returns (uint256);
@@ -104,10 +104,11 @@ pub struct ContractTiming {
     pub submission_grace_period: u64,
 }
 
-/// Zero-C-dependency async Ethereum JSON-RPC client supporting HTTP (native TCP) & HTTPS (curl) with RPC failover.
+/// Pooled async Ethereum JSON-RPC client using reqwest (rustls-tls) with RPC failover.
 #[derive(Clone)]
 pub struct JsonRpcClient {
     urls: Vec<String>,
+    http: reqwest::Client,
     req_id: Arc<AtomicU64>,
 }
 
@@ -118,12 +119,19 @@ impl JsonRpcClient {
             .map(|u| u.trim().to_string())
             .filter(|u| !u.is_empty())
             .collect();
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
+            .pool_max_idle_per_host(16)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             urls: if cleaned.is_empty() {
                 vec!["https://sepolia.base.org".to_string()]
             } else {
                 cleaned
             },
+            http,
             req_id: Arc::new(AtomicU64::new(1)),
         }
     }
@@ -142,9 +150,16 @@ impl JsonRpcClient {
         for url in &self.urls {
             match self.post_single(url, &body).await {
                 Ok(resp_str) => {
-                    let parsed: Value = serde_json::from_str(&resp_str)
-                        .map_err(|e| format!("RPC JSON parse error from {}: {} (body={})", url, e, &resp_str[..resp_str.len().min(200)]))?;
+                    let parsed: Value = match serde_json::from_str(&resp_str) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            let preview: String = resp_str.chars().take(200).collect();
+                            last_err = format!("RPC JSON parse error from {}: {} (body={})", url, e, preview);
+                            continue;
+                        }
+                    };
                     if let Some(err_obj) = parsed.get("error").filter(|v| !v.is_null()) {
+                        let code = err_obj.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
                         let msg = err_obj
                             .get("message")
                             .and_then(|v| v.as_str())
@@ -155,8 +170,17 @@ impl JsonRpcClient {
                         } else {
                             format!("RPC error on {}: {} ({})", method, msg, data)
                         };
-                        // Deterministic EVM reverts shouldn't blindly blame transport, still return clear error
-                        return Err(full);
+                        let msg_lower = msg.to_ascii_lowercase();
+                        let is_deterministic_revert = code == 3
+                            || msg_lower.contains("execution reverted")
+                            || msg_lower.contains("revert")
+                            || msg_lower.contains("already known")
+                            || msg_lower.contains("nonce too low");
+                        if is_deterministic_revert {
+                            return Err(full);
+                        }
+                        last_err = full;
+                        continue;
                     }
                     if let Some(res) = parsed.get("result") {
                         return Ok(res.clone());
@@ -172,94 +196,25 @@ impl JsonRpcClient {
     }
 
     async fn post_single(&self, url: &str, body: &str) -> Result<String, String> {
-        if let Some(rest) = url.strip_prefix("http://") {
-            return self.post_http_tcp(rest, body).await;
-        }
-        let mut child = Command::new("curl")
-            .args([
-                "-sS",
-                "--fail-with-body",
-                "--max-time",
-                "15",
-                "-X",
-                "POST",
-                "-H",
-                "Content-Type: application/json",
-                "--data-binary",
-                "@-",
-                url,
-            ])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Failed to spawn curl for {}: {}", url, e))?;
-
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(body.as_bytes())
-                .await
-                .map_err(|e| format!("Failed to write curl stdin: {}", e))?;
-        }
-
-        let output = child
-            .wait_with_output()
+        let resp = self
+            .http
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body.to_owned())
+            .send()
             .await
-            .map_err(|e| format!("curl wait failed for {}: {}", url, e))?;
+            .map_err(|e| format!("HTTP POST {} failed: {}", url, e))?;
 
-        if !output.status.success() && output.stdout.is_empty() {
-            let err_txt = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("HTTP POST {} failed: {}", url, err_txt.trim()));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    }
-
-    async fn post_http_tcp(&self, host_path: &str, body: &str) -> Result<String, String> {
-        let (host_port, path) = match host_path.find('/') {
-            Some(idx) => (&host_path[..idx], &host_path[idx..]),
-            None => (host_path, "/"),
-        };
-        let addr = if host_port.contains(':') {
-            host_port.to_string()
-        } else {
-            format!("{}:80", host_port)
-        };
-
-        let mut stream = tokio::time::timeout(
-            Duration::from_secs(10),
-            tokio::net::TcpStream::connect(&addr),
-        )
-        .await
-        .map_err(|_| format!("TCP connect timeout to {}", addr))?
-        .map_err(|e| format!("TCP connect error to {}: {}", addr, e))?;
-
-        let req = format!(
-            "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            path,
-            host_port,
-            body.len(),
-            body
-        );
-        stream
-            .write_all(req.as_bytes())
+        let status = resp.status();
+        let text = resp
+            .text()
             .await
-            .map_err(|e| format!("TCP write error: {}", e))?;
+            .map_err(|e| format!("HTTP body read error from {}: {}", url, e))?;
 
-        let mut raw = Vec::new();
-        tokio::time::timeout(Duration::from_secs(15), stream.read_to_end(&mut raw))
-            .await
-            .map_err(|_| format!("TCP read timeout from {}", addr))?
-            .map_err(|e| format!("TCP read error from {}: {}", addr, e))?;
-
-        let text = String::from_utf8_lossy(&raw).to_string();
-        let Some(split_idx) = text.find("\r\n\r\n") else {
-            return Err(format!("Invalid HTTP response from {}", addr));
-        };
-        let (headers, payload) = text.split_at(split_idx + 4);
-        if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-            return decode_chunked_http(payload);
+        if !status.is_success() && text.is_empty() {
+            return Err(format!("HTTP POST {} failed with status {}", url, status));
         }
-        Ok(payload.to_string())
+        Ok(text)
     }
 
     pub async fn eth_call(&self, to: Address, calldata: &[u8]) -> Result<Vec<u8>, String> {
@@ -386,29 +341,6 @@ impl JsonRpcClient {
     }
 }
 
-fn decode_chunked_http(input: &str) -> Result<String, String> {
-    let mut out = String::new();
-    let mut rest = input;
-    loop {
-        let Some(crlf) = rest.find("\r\n") else {
-            break;
-        };
-        let size_hex = rest[..crlf].split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_hex, 16)
-            .map_err(|e| format!("Invalid chunked size '{}': {}", size_hex, e))?;
-        rest = &rest[crlf + 2..];
-        if size == 0 {
-            break;
-        }
-        if rest.len() < size {
-            return Err("Truncated chunked HTTP response".to_string());
-        }
-        out.push_str(&rest[..size]);
-        rest = rest.get(size + 2..).unwrap_or("");
-    }
-    Ok(out)
-}
-
 fn parse_hex_u64(s: &str) -> Result<u64, String> {
     u64::from_str_radix(s.trim_start_matches("0x"), 16)
         .map_err(|e| format!("Bad hex u64 '{}': {}", s, e))
@@ -501,6 +433,8 @@ pub struct PoolRelayer {
     pg: Option<Arc<PostgresStore>>,
     priority_lock: Mutex<()>,
     nonce_lock: Mutex<Option<u64>>,
+    in_flight_permits: Mutex<HashSet<(u64, Address)>>,
+    recent_permit_attempts: Mutex<HashMap<(u64, Address), Instant>>,
     last_poked_round: AtomicU64,
     is_syncing: AtomicBool,
     supports_worker_registry: AtomicBool,
@@ -533,6 +467,8 @@ impl PoolRelayer {
             pg,
             priority_lock: Mutex::new(()),
             nonce_lock: Mutex::new(None),
+            in_flight_permits: Mutex::new(HashSet::new()),
+            recent_permit_attempts: Mutex::new(HashMap::new()),
             last_poked_round: AtomicU64::new(u64::MAX),
             is_syncing: AtomicBool::new(false),
             supports_worker_registry: AtomicBool::new(true),
@@ -792,11 +728,97 @@ impl PoolRelayer {
         if current_id > 0 {
             return Ok(current_id);
         }
-        println!("[Relayer-RS] Registering worker {:?} on-chain in XBUXPoolVaultV2...", miner);
+        println!("[Relayer-RS] Registering worker {:?} on-chain in XBUXPoolVaultV2/V3...", miner);
         let calldata = registerWorkerForCall { miner }.abi_encode();
         let tx_hash = self.send_tx_serialized(self.config.vault_address, calldata).await?;
         println!("[Relayer-RS] Worker {:?} registered in tx: {:#x}", miner, tx_hash);
         self.get_worker_id_onchain(miner).await
+    }
+
+    /// Continuously registers PoW-verified Postgres workers on-chain in strict ascending `worker_id`
+    /// order so on-chain `nextWorkerId` stays synchronized with Postgres without out-of-order drift (R2-CRITICAL-02).
+    pub async fn sync_pending_workers_to_chain(
+        &self,
+        state: &AppState,
+        max_per_tick: usize,
+    ) -> Result<usize, String> {
+        if !self.has_coordinator_signer() || !self.supports_worker_registry.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
+        let _guard = self.priority_lock.lock().await;
+        let raw_next = self
+            .rpc
+            .eth_call(self.config.vault_address, &nextWorkerIdCall {}.abi_encode())
+            .await?;
+        let next_onchain_id = nextWorkerIdCall::abi_decode_returns(&raw_next)
+            .map_err(|e| format!("ABI decode nextWorkerId: {}", e))?;
+
+        let has_next_in_ram = state
+            .ledger
+            .read()
+            .expect("ledger lock")
+            .worker_id_to_miner
+            .contains_key(&next_onchain_id);
+        if !has_next_in_ram {
+            if let Some(ref pg) = self.pg {
+                if let Ok(workers) = pg.load_workers().await {
+                    let mut ledger = state.ledger.write().expect("ledger lock");
+                    for (addr, wid) in workers {
+                        if wid >= next_onchain_id {
+                            ledger.force_set_worker_id(addr, wid);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut pending: Vec<(u32, Address)> = Vec::new();
+        {
+            let ledger = state.ledger.read().expect("ledger lock");
+            for offset in 0..(max_per_tick as u32) {
+                let wid = next_onchain_id.saturating_add(offset);
+                let Some(&addr) = ledger.worker_id_to_miner.get(&wid) else {
+                    break;
+                };
+                if addr == Address::ZERO {
+                    break;
+                }
+                pending.push((wid, addr));
+            }
+        }
+
+        let mut registered = 0usize;
+        for (wid, addr) in pending {
+            let existing = self.get_worker_id_onchain(addr).await.unwrap_or(0);
+            if existing > 0 {
+                if existing != wid {
+                    eprintln!(
+                        "[Relayer-RS] Worker ID mismatch detected: addr={:?} postgres_id={} onchain_id={}",
+                        addr, wid, existing
+                    );
+                }
+                break;
+            }
+            println!(
+                "[Relayer-RS] Syncing worker #{} ({:?}) sequentially to on-chain vault...",
+                wid, addr
+            );
+            match self.ensure_worker_registered(addr).await {
+                Ok(assigned) if assigned == wid => registered += 1,
+                Ok(assigned) => {
+                    eprintln!(
+                        "[Relayer-RS] Sequential worker sync drift: expected #{} got #{} for {:?}",
+                        wid, assigned, addr
+                    );
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("[Relayer-RS] Sequential worker sync error for #{}: {}", wid, e);
+                    break;
+                }
+            }
+        }
+        Ok(registered)
     }
 
     pub async fn weight_of(&self, round: u64) -> Result<U256, String> {
@@ -873,7 +895,8 @@ impl PoolRelayer {
         let mut use_v3_atomic = false;
 
         if !unregistered_finders.is_empty() {
-            if self.supports_v3_vault.load(Ordering::Relaxed) {
+            let is_v3 = self.supports_v3_vault.load(Ordering::Relaxed);
+            if is_v3 {
                 if let Ok(raw_next) = self
                     .rpc
                     .eth_call(self.config.vault_address, &nextWorkerIdCall {}.abi_encode())
@@ -895,34 +918,52 @@ impl PoolRelayer {
                                 }
                             }
                             if complete && !seq.is_empty() {
-                                // XBUXPoolVaultV3 caps atomic batch at 8 registrations per submitWorkWithRegistration
-                                if seq.len() > 8 {
-                                    let pre_count = seq.len() - 8;
-                                    for (wid, addr) in &seq[..pre_count] {
-                                        println!(
-                                            "[Relayer-RS] Pre-registering gap worker #{} ({:?}) before V3 atomic batch...",
-                                            wid, addr
-                                        );
-                                        let _ = self.ensure_worker_registered(*addr).await;
-                                    }
-                                    for (wid, addr) in &seq[pre_count..] {
-                                        atomic_expected_ids.push(*wid);
-                                        atomic_miners.push(*addr);
-                                    }
-                                } else {
+                                if seq.len() <= 8 {
                                     for (wid, addr) in seq {
                                         atomic_expected_ids.push(wid);
                                         atomic_miners.push(addr);
                                     }
+                                    use_v3_atomic = !atomic_miners.is_empty();
+                                } else if seq.len() <= 32 {
+                                    // Register strictly in ascending sequential order (capped at 24 pre-registrations)
+                                    let pre_count = seq.len() - 8;
+                                    let mut seq_ok = true;
+                                    for (wid, addr) in &seq[..pre_count] {
+                                        println!(
+                                            "[Relayer-RS] Pre-registering gap worker #{} ({:?}) sequentially before V3 atomic batch...",
+                                            wid, addr
+                                        );
+                                        match self.ensure_worker_registered(*addr).await {
+                                            Ok(assigned) if assigned == *wid => {}
+                                            _ => {
+                                                seq_ok = false;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if seq_ok {
+                                        for (wid, addr) in &seq[pre_count..] {
+                                            atomic_expected_ids.push(*wid);
+                                            atomic_miners.push(*addr);
+                                        }
+                                        use_v3_atomic = !atomic_miners.is_empty();
+                                    }
+                                } else {
+                                    eprintln!(
+                                        "[Relayer-RS] WARNING: {} unregistered gap workers before Round #{} Motherlode; refusing out-of-order V3 registration to prevent ID corruption.",
+                                        seq.len(), round
+                                    );
                                 }
-                                use_v3_atomic = !atomic_miners.is_empty();
+                            } else {
+                                eprintln!(
+                                    "[Relayer-RS] WARNING: Non-contiguous worker ID sequence for Round #{} Motherlode; refusing out-of-order V3 registration.",
+                                    round
+                                );
                             }
                         }
                     }
                 }
-            }
-
-            if !use_v3_atomic {
+            } else {
                 for (wid, addr) in &unregistered_finders {
                     println!(
                         "[Relayer-RS] MOTHERLODE HIT: Pre-registering worker #{} ({:?}) on-chain before submitWork...",
@@ -1203,6 +1244,30 @@ impl PoolRelayer {
         Ok(tx_hash)
     }
 
+    async fn acquire_permit_slot(&self, round: u64, addr: Address) -> Result<(), String> {
+        let key = (round, addr);
+        let mut inflight = self.in_flight_permits.lock().await;
+        if inflight.contains(&key) {
+            return Err("Permit relay already in flight for this round and address".to_string());
+        }
+        let mut recent = self.recent_permit_attempts.lock().await;
+        let now = Instant::now();
+        recent.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
+        if let Some(prev) = recent.get(&key) {
+            if now.duration_since(*prev) < Duration::from_secs(60) {
+                return Err("Permit relay cooldown active (wait 60s before retry)".to_string());
+            }
+        }
+        inflight.insert(key);
+        recent.insert(key, now);
+        Ok(())
+    }
+
+    async fn release_permit_slot(&self, round: u64, addr: Address) {
+        let mut inflight = self.in_flight_permits.lock().await;
+        inflight.remove(&(round, addr));
+    }
+
     pub async fn relay_claim_permit(
         &self,
         claim: PermitClaim,
@@ -1212,37 +1277,43 @@ impl PoolRelayer {
         let round_u64 = claim.roundId.to::<u64>();
         let miner_addr = claim.miner;
 
-        if let Some(ref pg) = self.pg {
-            if let Ok(Some(row)) = pg.get_settlement(round_u64, miner_addr).await {
-                if row.claimed {
-                    return Err(format!("Round #{} already claimed in pool ledger", round_u64));
+        self.acquire_permit_slot(round_u64, miner_addr).await?;
+        let res = async {
+            if let Some(ref pg) = self.pg {
+                if let Ok(Some(row)) = pg.get_settlement(round_u64, miner_addr).await {
+                    if row.claimed {
+                        return Err(format!("Round #{} already claimed in pool ledger", round_u64));
+                    }
                 }
             }
+
+            let calldata = claimWithPermitCall {
+                claimData: claim,
+                proof,
+                signature,
+            }
+            .abi_encode();
+
+            // Pre-flight eth_call simulation guards relayer ETH from invalid permits (ARGON-09)
+            self.rpc
+                .eth_call_from(self.signer_address, self.config.vault_address, &calldata)
+                .await
+                .map_err(|e| format!("Static simulation rejected permit claim: {}", e))?;
+
+            let tx_hash = self
+                .send_tx_serialized(self.config.vault_address, calldata)
+                .await?;
+
+            if let Some(ref pg) = self.pg {
+                let _ = pg
+                    .mark_settlement_claimed(round_u64, miner_addr, &format!("{:#x}", tx_hash))
+                    .await;
+            }
+            Ok(tx_hash)
         }
-
-        let calldata = claimWithPermitCall {
-            claimData: claim,
-            proof,
-            signature,
-        }
-        .abi_encode();
-
-        // Pre-flight eth_call simulation guards relayer ETH from invalid permits (ARGON-09)
-        self.rpc
-            .eth_call_from(self.signer_address, self.config.vault_address, &calldata)
-            .await
-            .map_err(|e| format!("Static simulation rejected permit claim: {}", e))?;
-
-        let tx_hash = self
-            .send_tx_serialized(self.config.vault_address, calldata)
-            .await?;
-
-        if let Some(ref pg) = self.pg {
-            let _ = pg
-                .mark_settlement_claimed(round_u64, miner_addr, &format!("{:#x}", tx_hash))
-                .await;
-        }
-        Ok(tx_hash)
+        .await;
+        self.release_permit_slot(round_u64, miner_addr).await;
+        res
     }
 
     pub async fn relay_finder_claim_permit(
@@ -1250,19 +1321,28 @@ impl PoolRelayer {
         claim: FinderPermitClaim,
         signature: Bytes,
     ) -> Result<B256, String> {
-        let calldata = claimFinderBountyWithPermitCall {
-            claimData: claim,
-            signature,
+        let round_u64 = claim.roundId.to::<u64>();
+        let finder_addr = claim.finder;
+
+        self.acquire_permit_slot(round_u64, finder_addr).await?;
+        let res = async {
+            let calldata = claimFinderBountyWithPermitCall {
+                claimData: claim,
+                signature,
+            }
+            .abi_encode();
+
+            self.rpc
+                .eth_call_from(self.signer_address, self.config.vault_address, &calldata)
+                .await
+                .map_err(|e| format!("Static simulation rejected finder permit claim: {}", e))?;
+
+            self.send_tx_serialized(self.config.vault_address, calldata)
+                .await
         }
-        .abi_encode();
-
-        self.rpc
-            .eth_call_from(self.signer_address, self.config.vault_address, &calldata)
-            .await
-            .map_err(|e| format!("Static simulation rejected finder permit claim: {}", e))?;
-
-        self.send_tx_serialized(self.config.vault_address, calldata)
-            .await
+        .await;
+        self.release_permit_slot(round_u64, finder_addr).await;
+        res
     }
 }
 
@@ -1329,6 +1409,15 @@ async fn execute_keeper_tick(state: &AppState, relayer: &PoolRelayer) -> Result<
             None
         }
     };
+
+    // Prune old in-memory round sets on every rollover (R3-MED-03)
+    if previous_round_opt.is_some() {
+        state
+            .ledger
+            .write()
+            .expect("ledger lock")
+            .prune_old_rounds(cur_round, relayer.config.keep_last_rounds);
+    }
 
     // Retry submitWork across the full transit grace window (cur_round > 0 && closed_count <= cur_round - 1)
     let pending_submit_round = if previous_round_opt.is_some() {
@@ -1470,7 +1559,9 @@ async fn execute_keeper_tick(state: &AppState, relayer: &PoolRelayer) -> Result<
         let mut resolved_finder = Address::ZERO;
         if !ml_winners.is_empty() {
             for w in &ml_winners {
-                if relayer.get_worker_id_onchain(w.miner_addr).await.unwrap_or(1) > 0
+                let wid = (w.nonce >> 32) as u32;
+                if wid > 0
+                    && relayer.get_worker_id_onchain(w.miner_addr).await.unwrap_or(0) == wid
                     && resolved_finder == Address::ZERO
                 {
                     resolved_finder = w.miner_addr;
@@ -1478,29 +1569,79 @@ async fn execute_keeper_tick(state: &AppState, relayer: &PoolRelayer) -> Result<
             }
             if resolved_finder == Address::ZERO {
                 println!(
-                    "[Relayer-RS] Round #{} Motherlode winner(s) unregistered (workerId=0); rolling 100% ML into routine pool.",
+                    "[Relayer-RS] Round #{} Motherlode winner(s) unregistered or zero-slice; rolling 100% ML into routine pool.",
                     r
                 );
                 effective_finder_bps = 0;
             }
         } else if let Some(ref ml) = raw_ml {
-            if relayer.get_worker_id_onchain(ml.miner_addr).await.unwrap_or(1) > 0 {
+            let wid = (ml.nonce >> 32) as u32;
+            if wid > 0 && relayer.get_worker_id_onchain(ml.miner_addr).await.unwrap_or(0) == wid {
                 resolved_finder = ml.miner_addr;
             } else {
                 println!(
-                    "[Relayer-RS] Round #{} Motherlode winner {:?} unregistered; rolling 100% ML into routine pool.",
+                    "[Relayer-RS] Round #{} Motherlode winner {:?} unregistered or zero-slice; rolling 100% ML into routine pool.",
                     r, ml.miner_addr
                 );
                 effective_finder_bps = 0;
             }
         }
 
+        // Exact on-chain parity with XBUXPoolVaultV3.sol:439-459 using on-chain totalGoldenNonces & payout per winner (R3-HIGH-03)
+        let mut routine_for_pplns = routine_amt;
+        let mut ml_for_pplns = ml_amt;
+        let mut reported_finder_bounty_override: Option<U256> = None;
+        if ml_amt > U256::ZERO && relayer.supports_v3_vault.load(Ordering::Relaxed) {
+            let onchain_g = relayer
+                .rpc
+                .eth_call(
+                    relayer.config.vault_address,
+                    &totalGoldenNoncesCall { r: U256::from(r) }.abi_encode(),
+                )
+                .await
+                .ok()
+                .and_then(|b| totalGoldenNoncesCall::abi_decode_returns(&b).ok())
+                .unwrap_or(U256::ZERO);
+            let onchain_per_hit = relayer
+                .rpc
+                .eth_call(
+                    relayer.config.token_address,
+                    &roundMotherlodePayoutPerWinnerCall { r: U256::from(r) }.abi_encode(),
+                )
+                .await
+                .ok()
+                .and_then(|b| roundMotherlodePayoutPerWinnerCall::abi_decode_returns(&b).ok())
+                .unwrap_or(U256::ZERO);
+            if onchain_g > U256::from(1u64) && onchain_per_hit > U256::ZERO {
+                let onchain_raw = (onchain_per_hit * U256::from(state.config.finder_bounty_bps)) / U256::from(10_000u64);
+                let mut onchain_finder_bounty = (onchain_raw / onchain_g) * onchain_g;
+                let total_minted = routine_amt + ml_amt;
+                if onchain_finder_bounty > total_minted {
+                    onchain_finder_bounty = total_minted;
+                }
+                routine_for_pplns = total_minted.saturating_sub(onchain_finder_bounty);
+                ml_for_pplns = U256::ZERO;
+                effective_finder_bps = 0;
+                reported_finder_bounty_override = Some(onchain_finder_bounty);
+                eprintln!(
+                    "[Relayer-RS] Vault V3 multi-hit exact on-chain parity (Round #{}): onchain_g={} onchain_finder_bounty={} routine_pool={}",
+                    r, onchain_g, onchain_finder_bounty, routine_for_pplns
+                );
+            } else if onchain_g.is_zero() {
+                routine_for_pplns = routine_amt + ml_amt;
+                ml_for_pplns = U256::ZERO;
+                effective_finder_bps = 0;
+                reported_finder_bounty_override = Some(U256::ZERO);
+            }
+        }
+
         let pplns = state.ledger.write().expect("ledger lock").compute_pplns_allocation(
             r,
-            routine_amt,
+            routine_for_pplns,
             effective_finder_bps,
-            ml_amt,
+            ml_for_pplns,
         );
+        let reported_finder_bounty = reported_finder_bounty_override.unwrap_or(pplns.finder_bounty);
 
         if pplns.root == B256::ZERO {
             eprintln!("[Relayer-RS] Round #{} has zero recorded off-chain shares; skipping vault settlement.", r);
@@ -1527,14 +1668,26 @@ async fn execute_keeper_tick(state: &AppState, relayer: &PoolRelayer) -> Result<
             routine_tokens_total: routine_amt.to_string(),
             motherlode_tokens_total: ml_amt.to_string(),
             motherlode_finder: format!("{:#x}", resolved_finder),
-            finder_bounty_wei: pplns.finder_bounty.to_string(),
+            finder_bounty_wei: reported_finder_bounty.to_string(),
         });
 
         break; // Settle at most 1 round per tick
     }
 
-    // 4. Periodic Postgres share cleanup for older settled rounds
+    // 3b. Sequential Tier-2 on-chain worker registration sync AFTER submit/settle (never blocks grace window, R3-HIGH-01)
+    if pending_submit_round.is_none() && relayer.has_coordinator_signer() {
+        if let Err(e) = relayer.sync_pending_workers_to_chain(state, 4).await {
+            eprintln!("[Relayer-RS] Sequential worker sync notice: {}", e);
+        }
+    }
+
+    // 4. Periodic Postgres & RAM share cleanup for older settled rounds
     if cur_round > 20 && cur_round % 10 == 0 {
+        state
+            .ledger
+            .write()
+            .expect("ledger lock")
+            .prune_old_rounds(cur_round, relayer.config.keep_last_rounds);
         if let Some(ref pg) = state.pg {
             pg.prune_old_shares(cur_round, relayer.config.keep_last_rounds).await;
         }
